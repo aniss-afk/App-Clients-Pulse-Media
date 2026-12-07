@@ -67,10 +67,14 @@ export interface Campagne {
   createursEngages: number;
 }
 
-export type StatutCreation = 'a_valider' | 'validee' | 'a_revoir' | 'en_ligne';
+export type StatutCreation = 'a_valider' | 'validee' | 'a_revoir' | 'refusee' | 'en_ligne';
+
+/** D'où vient la création : la vidéo d'un créateur, ou une créa faite par l'agence. */
+export type SourceCreation = 'createur' | 'studio';
 
 export interface Creation {
   id: string;
+  source: SourceCreation;
   campagneId: string;
   titre: string;
   angle: string;
@@ -78,6 +82,8 @@ export interface Creation {
   teinte: string;
   duree: string;
   deposeLe: string;
+  /** L'horodatage exact de l'envoi : la décision porte sur cette version. */
+  envoi?: string | null;
   statut: StatutCreation;
   /** Ce que la marque a demandé de reprendre. */
   motif: string | null;
@@ -86,8 +92,14 @@ export interface Creation {
   ventes: number;
   /** Le fichier déposé avant publication : c'est lui qu'on regarde pour valider. */
   fichier: string | null;
-  /** Le lien du post, une fois en ligne. */
+  /** Le lien vidéo déposé pour validation ou celui du post publié. */
   lien: string | null;
+  /* Créas de l'agence : l'image d'aperçu, toutes les cartes (carrousel)
+     ou la vidéo, le format et le ratio. Vides pour une vidéo de créateur. */
+  apercu: string | null;
+  fichiers: string[];
+  format: string | null;
+  ratio: string | null;
   /* Qui l'a faite. La marque paie des créateurs : elle a le droit de
      savoir lesquels, et un post publié est public de toute façon. Ce
      qui s'arrête ici : le prénom et le compte, pas le dossier. */
@@ -191,6 +203,56 @@ export interface Demande {
 
 export type TypeDocument = 'facture' | 'contrat' | 'brief' | 'rapport';
 
+/** Le brief d'une campagne créateurs, envoyé à la marque pour validation. */
+export interface BriefMarque {
+  campagneId: string;
+  produit: string;
+  angles: { titre: string; pourquoi?: string }[];
+  hooks: { texte: string }[];
+  structure: { etape: string; duree?: string; conseil?: string }[];
+  interdits: { quoi: string; pourquoi?: string }[];
+  statut: 'a_valider' | 'validee' | 'a_revoir';
+  motif: string | null;
+  envoyeLe: string;
+  /** L'horodatage exact de l'envoi : la décision porte sur cette version. */
+  envoi?: string | null;
+}
+
+/** Les chiffres de diffusion d'une créa de l'agence sur la période (déclarés par la régie, et reliés à la boutique). */
+export interface PerformanceCrea {
+  id: string;
+  code: string;
+  titre: string;
+  format: string | null;
+  apercu: string | null;
+  depense: number;
+  impressions: number | null;
+  achats: number | null;
+  coutAchat: number | null;
+  roas: number | null;
+  commandes: number | null;
+  caRelie: number | null;
+  enLigne: boolean;
+}
+
+/** Un temps fort à venir (soldes, fête, lancement) : du calendrier commun ou de la marque. */
+export interface TempsFort {
+  id: string;
+  titre: string;
+  debut: string;
+  fin: string | null;
+  type: string | null;
+}
+
+/** L'objectif d'un mois, posé par l'agence. Un champ vide n'est pas fixé. */
+export interface ObjectifMois {
+  mois: string;
+  caObjectif: number | null;
+  budgetPub: number | null;
+  retourCible: number | null;
+  coutAchatCible: number | null;
+}
+
 export interface Document {
   id: string;
   nom: string;
@@ -226,8 +288,12 @@ export async function getMarque(): Promise<Marque> {
 export async function getCampagnes(): Promise<Campagne[]> {
   return lire(base.campagnes);
 }
+/* Les vidéos des créateurs et les créas de l'agence arrivent dans la
+   même liste : pour la marque, c'est la même question (« on diffuse
+   ça ? »), et un seul compteur dit ce qui l'attend. */
 export async function getCreations(): Promise<Creation[]> {
-  return lire(base.creations);
+  const [videos, creas] = await Promise.all([lire(base.creations), lire(base.creasStudio)]);
+  return [...creas, ...videos].sort((a, b) => (a.deposeLe < b.deposeLe ? 1 : -1));
 }
 export async function getCreateurs(): Promise<Createur[]> {
   return lire(base.createurs);
@@ -266,6 +332,26 @@ export async function getActions(): Promise<ActionAgence[]> {
 export async function getDemandes(): Promise<Demande[]> {
   return lire(base.demandes);
 }
+export async function getBriefs(): Promise<BriefMarque[]> {
+  return lire(base.briefs);
+}
+
+/** Valider un brief : c'est lui que les créateurs liront. Des changements demandés exigent un motif. */
+export async function deciderBrief(campagneId: string, valider: boolean, motif?: string, envoi?: string | null): Promise<void> {
+  if (!valider && (motif ?? '').trim().length < 5) throw new Error('Dites ce qu’il faut changer, même en une ligne.');
+  await base.deciderBrief(campagneId, valider ? 'validee' : 'a_revoir', motif, envoi);
+}
+
+export async function getPerformanceCreas(periode: Periode): Promise<PerformanceCrea[]> {
+  return lire(() => base.performanceCreas(periode.debut, periode.fin));
+}
+
+export async function getTempsForts(): Promise<TempsFort[]> {
+  return lire(base.tempsForts);
+}
+export async function getObjectifs(): Promise<ObjectifMois[]> {
+  return lire(base.objectifs);
+}
 export async function getDocuments(): Promise<Document[]> {
   return lire(base.documents);
 }
@@ -275,8 +361,9 @@ export async function getDocuments(): Promise<Document[]> {
 /* ------------------------------------------------------------------ */
 
 /** Valider, c'est autoriser la diffusion. Rien d'autre ne se passe ici. */
-export async function validerCreation(id: string): Promise<void> {
-  await base.validerCreation(id);
+export async function validerCreation(c: Pick<Creation, 'id' | 'source' | 'envoi'>): Promise<void> {
+  if (c.source === 'studio') await base.deciderCreaStudio(c.id, 'validee', undefined, c.envoi);
+  else await base.validerCreation(c.id);
 }
 
 /**
@@ -285,9 +372,17 @@ export async function validerCreation(id: string): Promise<void> {
  * Le motif est obligatoire côté écran : une création renvoyée sans
  * raison revient à l'identique, et on a perdu trois jours.
  */
-export async function demanderRevision(id: string, motif: string): Promise<void> {
+export async function demanderRevision(c: Pick<Creation, 'id' | 'source' | 'envoi'>, motif: string): Promise<void> {
   if (!motif.trim()) throw new Error('Précisez la retouche demandée.');
-  await base.demanderRevision(id, motif);
+  if (c.source === 'studio') await base.deciderCreaStudio(c.id, 'a_revoir', motif, c.envoi);
+  else await base.demanderRevision(c.id, motif);
+}
+
+/** Refuser une créa de l'agence : pas de reprise, elle ne sera pas diffusée. */
+export async function refuserCrea(c: Pick<Creation, 'id' | 'source' | 'envoi'>, motif: string): Promise<void> {
+  if (c.source !== 'studio') throw new Error('Seule une créa de l’agence se refuse.');
+  if (!motif.trim()) throw new Error('Dites pourquoi, même en une ligne.');
+  await base.deciderCreaStudio(c.id, 'refusee', motif, c.envoi);
 }
 
 /**

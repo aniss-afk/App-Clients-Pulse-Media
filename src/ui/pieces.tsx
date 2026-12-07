@@ -230,14 +230,15 @@ export function Bouton({
 const STATUTS: Record<string, { texte: string; classe: string }> = {
   // Créations
   a_valider: { texte: 'À valider', classe: 'bg-warning-bg text-warning' },
-  validee: { texte: 'Validée', classe: 'bg-success-bg text-success' },
+  validee: { texte: 'Validée', classe: 'bg-inset text-ink-muted' },
   a_revoir: { texte: 'À revoir', classe: 'bg-red-pale text-red-ink' },
+  refusee: { texte: 'Refusée', classe: 'bg-red-pale text-red-ink' },
   en_ligne: { texte: 'En ligne', classe: 'bg-info-bg text-info' },
   // Campagnes et étapes
   a_venir: { texte: 'À venir', classe: 'bg-deep text-ink-muted' },
   en_cours: { texte: 'En cours', classe: 'bg-info-bg text-info' },
-  fait: { texte: 'Fait', classe: 'bg-success-bg text-success' },
-  active: { texte: 'Active', classe: 'bg-success-bg text-success' },
+  fait: { texte: 'Fait', classe: 'bg-inset text-ink-muted' },
+  active: { texte: 'Active', classe: 'bg-inset text-ink-muted' },
   terminee: { texte: 'Terminée', classe: 'bg-deep text-ink-muted' },
   retard: { texte: 'En retard', classe: 'bg-red-pale text-red-ink' },
 };

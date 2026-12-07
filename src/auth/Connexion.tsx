@@ -2,48 +2,36 @@ import { FormEvent, useState } from 'react';
 import { Eye, EyeOff, Loader2 } from 'lucide-react';
 import { Surligne } from '../ui/marque';
 import { cn } from '../lib';
-import { CONFIDENTIALITE, messageErreur, supabase } from './supabase';
+import { CONFIDENTIALITE, demanderNouveauMotDePasse, messageErreur, supabase } from './supabase';
 
 /**
  * Entrer dans l'espace de sa marque.
  *
- * Un seul écran pour se connecter et pour créer son compte, comme dans
- * l'espace créateur : ce sont les deux faces du même geste, et deux
- * pages séparées obligent à deviner laquelle nous concerne. Créer un
- * compte n'ouvre rien par lui-même — c'est le rattachement à une
- * marque, posé par l'agence, qui ouvre l'espace.
+ * On n'y crée pas de compte : l'espace s'ouvre sur invitation de
+ * l'agence (/invitation/:jeton), qui rattache le compte à sa marque.
+ * L'écran sert à se connecter, ou à redemander un mot de passe.
  */
 export function Connexion({ onEntre }: { onEntre: () => void }) {
-  const [mode, setMode] = useState<'connexion' | 'creation'>('connexion');
+  const [mode, setMode] = useState<'connexion' | 'oubli'>('connexion');
   const [email, setEmail] = useState('');
   const [motDePasse, setMotDePasse] = useState('');
-  const [confirmation, setConfirmation] = useState('');
   const [visible, setVisible] = useState(false);
   const [erreur, setErreur] = useState<string | null>(null);
   const [enCours, setEnCours] = useState(false);
+  const [lienEnvoye, setLienEnvoye] = useState(false);
 
   async function envoyer(e: FormEvent) {
     e.preventDefault();
     setErreur(null);
 
-    if (mode === 'creation') {
-      if (motDePasse.length < 8) {
-        return setErreur('Choisissez un mot de passe d’au moins 8 caractères.');
-      }
-      /* La confirmation, seulement à la création : à la connexion on
-         retape un mot de passe qu'on connaît déjà, et le redemander
-         n'attrape aucune faute de frappe — le refus s'en charge. */
-      if (confirmation !== motDePasse) {
-        return setErreur('Les deux mots de passe ne sont pas identiques.');
-      }
-    }
-
     setEnCours(true);
     try {
-      const { error } =
-        mode === 'connexion'
-          ? await supabase.auth.signInWithPassword({ email: email.trim(), password: motDePasse })
-          : await supabase.auth.signUp({ email: email.trim(), password: motDePasse });
+      if (mode === 'oubli') {
+        await demanderNouveauMotDePasse(email.trim());
+        setLienEnvoye(true);
+        return;
+      }
+      const { error } = await supabase.auth.signInWithPassword({ email: email.trim(), password: motDePasse });
       if (error) throw error;
       onEntre();
     } catch (e) {
@@ -65,13 +53,15 @@ export function Connexion({ onEntre }: { onEntre: () => void }) {
           {mode === 'connexion' ? (
             <>L’espace de votre <Surligne>marque</Surligne>.</>
           ) : (
-            <>Créez votre <Surligne>compte</Surligne>.</>
+            <>Un nouveau <Surligne>mot de passe</Surligne>.</>
           )}
         </h1>
         <p className="mt-3 text-md text-ink-muted leading-relaxed">
           {mode === 'connexion'
             ? 'Vos performances, vos créations, ce qu’on fait sur votre compte.'
-            : 'Utilisez l’adresse que vous nous avez donnée : on retrouvera votre marque.'}
+            : lienEnvoye
+              ? 'Si un compte existe à cette adresse, le lien vient de partir. Il vaut une heure.'
+              : 'Votre email : on vous envoie un lien pour en choisir un nouveau.'}
         </p>
 
         <form onSubmit={envoyer} className="mt-8 flex flex-col gap-4">
@@ -88,16 +78,16 @@ export function Connexion({ onEntre }: { onEntre: () => void }) {
             />
           </label>
 
-          <label className="flex flex-col gap-2">
+          {mode === 'connexion' && <label className="flex flex-col gap-2">
             <span className="text-sm font-semibold">Mot de passe</span>
             <span className="flex items-center rounded-box border border-line-strong bg-paper transition-colors focus-within:border-ink">
               <input
                 type={visible ? 'text' : 'password'}
                 required
-                autoComplete={mode === 'connexion' ? 'current-password' : 'new-password'}
+                autoComplete="current-password"
                 value={motDePasse}
                 onChange={(e) => { setMotDePasse(e.target.value); setErreur(null); }}
-                placeholder={mode === 'creation' ? '8 caractères minimum' : '••••••••'}
+                placeholder="••••••••"
                 className="w-full bg-transparent px-4 py-3.5 text-md outline-none placeholder:text-ink-faint"
               />
               <button
@@ -109,22 +99,7 @@ export function Connexion({ onEntre }: { onEntre: () => void }) {
                 {visible ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
               </button>
             </span>
-          </label>
-
-          {mode === 'creation' && (
-            <label className="flex flex-col gap-2">
-              <span className="text-sm font-semibold">Confirmez le mot de passe</span>
-              <input
-                type={visible ? 'text' : 'password'}
-                required
-                autoComplete="new-password"
-                value={confirmation}
-                onChange={(e) => { setConfirmation(e.target.value); setErreur(null); }}
-                placeholder="Le même, pour être sûr"
-                className={champ}
-              />
-            </label>
-          )}
+          </label>}
 
           {erreur && (
             <p className="text-sm text-red-ink bg-red-pale rounded-box px-3.5 py-2.5" role="alert">
@@ -134,27 +109,26 @@ export function Connexion({ onEntre }: { onEntre: () => void }) {
 
           <button
             type="submit"
-            disabled={enCours}
+            disabled={enCours || lienEnvoye}
             className="mt-2 w-full inline-flex items-center justify-center gap-2 rounded-pill bg-ink px-5 py-3.5 text-md font-semibold text-paper transition-colors hover:bg-ink/90 disabled:opacity-40"
           >
             {enCours ? (
               <><Loader2 className="w-4 h-4 animate-spin" /> Un instant…</>
-            ) : mode === 'connexion' ? 'Se connecter' : 'Créer mon compte'}
+            ) : mode === 'connexion' ? 'Se connecter' : 'Recevoir le lien'}
           </button>
         </form>
 
         <p className="mt-6 text-sm text-ink-muted text-center">
-          {mode === 'connexion' ? 'Pas encore de compte ?' : 'Vous en avez déjà un ?'}{' '}
           <button
             type="button"
             onClick={() => {
-              setMode(mode === 'connexion' ? 'creation' : 'connexion');
-              setConfirmation('');
+              setMode(mode === 'connexion' ? 'oubli' : 'connexion');
+              setLienEnvoye(false);
               setErreur(null);
             }}
             className={cn('underline underline-offset-4 font-medium text-ink hover:text-red-ink transition-colors')}
           >
-            {mode === 'connexion' ? 'Créez-le' : 'Connectez-vous'}
+            {mode === 'connexion' ? 'Mot de passe oublié ?' : 'Retour à la connexion'}
           </button>
         </p>
 

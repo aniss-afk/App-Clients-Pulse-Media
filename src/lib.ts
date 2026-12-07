@@ -15,10 +15,10 @@ export const euro = (n: number) =>
 
 export const nombre = (n: number) => n.toLocaleString('fr-FR');
 
+/** Grand nombre lisible : « 48 200 », « 1,2 M ». Jamais « 48.2 k ». */
 export const compact = (n: number) => {
-  if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1).replace('.0', '')} M`;
-  if (n >= 1_000) return `${(n / 1_000).toFixed(1).replace('.0', '')} k`;
-  return String(n);
+  if (n >= 1_000_000) return `${(n / 1_000_000).toLocaleString('fr-FR', { maximumFractionDigits: 1 })} M`;
+  return Math.round(n).toLocaleString('fr-FR');
 };
 
 export const dateCourte = (iso: string | null) =>

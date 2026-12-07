@@ -1,0 +1,95 @@
+/*
+ * La charte Pulse Media, commune aux trois espaces.
+ *
+ * Les valeurs sont celles du QG (src/espaces/agence/qg/qg.css, classe
+ * `.qg`) : page blanche, panneaux gris, cartes blanches, rouge carmin,
+ * Satoshi. Le QG garde ses jetons sous `.qg` ; les espaces clients et
+ * créateurs les reçoivent ici, sur `:root`. Le test
+ * `tests/charte-commune.test.mjs` vérifie que les deux listes ne
+ * divergent pas : on change une couleur aux deux endroits, ou le test
+ * casse.
+ */
+
+@font-face {
+  font-family: 'Satoshi';
+  src: url('./polices/satoshi-400.woff2') format('woff2');
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Satoshi';
+  src: url('./polices/satoshi-500.woff2') format('woff2');
+  font-weight: 500;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Satoshi';
+  src: url('./polices/satoshi-700.woff2') format('woff2');
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+}
+
+:root {
+  color-scheme: light;
+
+  /* Surfaces : page blanche, panneaux gris, cartes blanches dedans. */
+  --page: #FFFFFF;
+  --panel: #F5F5F6;
+  --card: #FFFFFF;
+  --sunk: #F5F5F6;
+
+  /* Encre et filets */
+  --ink: #111113;
+  --ink-2: #5E5E68;
+  --ink-3: #9B9BA4;
+  --line: #ECECEF;
+  --line-2: #DCDCE1;
+
+  /* Rouge Pulse : un aplat ; --red-text porte les mots sur fond clair. */
+  --red: #D7263D;
+  --red-light: #EE8E9B;
+  --red-pale: #F8CDD3;
+  --red-dark: #A81B2E;
+  --red-deep: #6B0F1C;
+  --red-text: #B71D32;
+  --red-soft: #FCECEE;
+  --hatch: #B97F88;
+
+  /* États */
+  --ok: #1E8A52;
+  --ok-soft: #E8F6EE;
+  --warn: #C96A06;
+  --warn-soft: #FFF3E2;
+
+  /* Sombre (carte mise en avant) */
+  --dark: #21080D;
+  --dark-ink: #FFFFFF;
+  --dark-ink-2: #EBB9C0;
+
+  /* Scène du Studio : gris très sombre et neutre, pour juger une créa. */
+  --stage: #161618;
+  --stage-2: #232326;
+
+  --f: 'Satoshi', 'Helvetica Neue', Arial, sans-serif;
+}
+
+/* Les titres du QG : graisse moyenne, serrés. */
+:where(h1, h2, h3, h4) {
+  font-weight: 500;
+  letter-spacing: -0.02em;
+  line-height: 1.1;
+  text-wrap: balance;
+}
+
+:focus-visible {
+  outline: 2px solid var(--red);
+  outline-offset: 2px;
+}
+
+::selection {
+  background: var(--red-soft);
+  color: var(--red-text);
+}
