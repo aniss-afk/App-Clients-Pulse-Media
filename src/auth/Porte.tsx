@@ -1,3 +1,4 @@
+import { Logo } from '../ui/qg';
 import { ReactNode, createContext, useCallback, useContext, useEffect, useState } from 'react';
 import { Loader2, LogOut } from 'lucide-react';
 import { Surligne } from '../ui/marque';
@@ -84,7 +85,7 @@ function Message({
   return (
     <div className="min-h-screen bg-cream grid place-items-center px-5 py-10">
       <div className="w-full max-w-[470px]">
-        <img src="/logo.webp" alt="Pulse Media" className="h-[30px] w-auto mb-9" />
+        <Logo className="h-[22px] w-auto self-start mb-9" />
         <h1 className="text-3xl font-bold tracking-[-0.03em] text-balance">{titre}</h1>
         <p className="mt-6 text-md leading-relaxed">{texte}</p>
         {secondaire && <p className="mt-4 text-base text-ink-muted leading-relaxed">{secondaire}</p>}

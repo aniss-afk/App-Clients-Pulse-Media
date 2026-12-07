@@ -121,7 +121,7 @@ export function GraphiqueDepenseCa({
           <path
             d={ligne}
             fill="none"
-            stroke="#FF3B30"
+            className="stroke-red"
             strokeWidth={2}
             strokeLinejoin="round"
             strokeLinecap="round"
@@ -130,7 +130,7 @@ export function GraphiqueDepenseCa({
             vectorEffect="non-scaling-stroke"
           />
           {jour && jour.ca !== null && (
-            <circle cx={index * pas + pas / 2} cy={y(jour.ca)} r={3.5} fill="#FF3B30" vectorEffect="non-scaling-stroke" />
+            <circle cx={index * pas + pas / 2} cy={y(jour.ca)} r={3.5} className="fill-red" vectorEffect="non-scaling-stroke" />
           )}
         </svg>
 

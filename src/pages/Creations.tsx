@@ -1,217 +1,123 @@
-import { useMemo, useState } from 'react';
+import { useState } from 'react';
+import { X } from 'lucide-react';
 import { useDonnees } from '../donnees';
-import { Bouton, Entete, Statut, Vide, Zone } from '../ui/pieces';
 import { Panneau, Texte } from '../ui/Panneau';
-import { Creation, demanderRevision, validerCreation } from '../services/espaceClient';
-import { compact, dateLongue, nombre } from '../lib';
+import { BriefMarque, Creation, demanderRevision, refuserCrea, validerCreation } from '../services/espaceClient';
+import { compact, dateCourte, nombre } from '../lib';
 import { Voir } from '../ui/Video';
-import { Profils } from '../ui/Profils';
+import { VoirStudio } from '../ui/ApercuStudio';
+import { BriefAValider } from '../ui/BriefAValider';
+import { VignetteCrea } from '../ui/VignetteCrea';
+import { Bloc, Etiquette, Ligne, Lignes, Rangee, Titre, Vide } from '../ui/qg';
 
 /**
- * Ce que les créateurs produisent pour la marque.
+ * Créations : ce qui attend la marque, ce qui a été livré ce mois-ci,
+ * ce qui vend et ce qui est en ligne (maquette validée le 07/12).
  *
- * Ce qui attend un retour est en haut et ne peut pas se manquer. En
- * dessous, ce qui a été diffusé et ce que ça a fait, puis les
- * personnes derrière.
- *
- * Chaque vidéo porte le prénom et le compte public de qui l'a tournée.
- * La marque paie ces créateurs : lui montrer un volume et des vidéos
- * anonymes revenait à lui cacher ce qu'elle achète, et un post publié
- * est public de toute façon. S'arrêtent au portail : l'email, le
- * téléphone, l'adresse, la commission. La transparence porte sur le
- * travail, pas sur le dossier.
+ * Chaque vidéo porte le prénom de qui l'a tournée : la marque paie ces
+ * créateurs, et un post publié est public. S'arrêtent au portail :
+ * l'e-mail, le téléphone, l'adresse, la commission.
  */
-export function Creations() {
-  const { creations, campagnes, createurs, profils, chargement, recharger } = useDonnees();
-  const [aRevoir, setARevoir] = useState<Creation | null>(null);
-  const [choisir, setChoisir] = useState(false);
-  const [enCours, setEnCours] = useState(false);
-  const [erreur, setErreur] = useState<string|null>(null);
+const BOUTON = 'rounded-pill px-3.5 py-1.5 text-[13px] font-medium';
+const ICONE = 'grid h-8 w-8 place-items-center rounded-pill border border-line text-ink-muted hover:text-ink';
 
-  const produitDe = useMemo(
-    () => new Map(campagnes.map((c) => [c.id, c.produit])),
-    [campagnes],
-  );
+export function Creations() {
+  const { creations, briefs, chargement, recharger } = useDonnees();
+  const [aRevoir, setARevoir] = useState<Creation | null>(null);
+  const [brief, setBrief] = useState<BriefMarque | null>(null);
+  const [enCours, setEnCours] = useState<string | null>(null);
+  const [erreur, setErreur] = useState<string | null>(null);
 
   if (chargement) return <Vide>Chargement…</Vide>;
 
+  const briefsAttente = briefs.filter((b) => b.statut === 'a_valider');
   const attente = creations.filter((c) => c.statut === 'a_valider');
-  const aChoisir = profils.filter((p) => p.choix === null);
-  const suite = creations
-    .filter((c) => c.statut !== 'a_valider')
+  const ceMois = new Date().toISOString().slice(0, 7);
+  const livrees = creations.filter((c) => c.statut !== 'a_valider' && c.deposeLe.slice(0, 7) === ceMois)
     .sort((a, b) => (a.deposeLe < b.deposeLe ? 1 : -1));
+  const enLigne = creations.filter((c) => c.statut === 'en_ligne').sort((a, b) => b.vues - a.vues);
+  const vend = enLigne.filter((c) => c.ventes > 0).sort((a, b) => b.ventes - a.ventes).slice(0, 5);
 
-  async function valider(id: string) {
-    setEnCours(true);
+  async function valider(c: Creation) {
+    setEnCours(c.id);
     setErreur(null);
     try {
-      await validerCreation(id);
+      await validerCreation(c);
       await recharger();
-    } catch(e) { setErreur((e as Error).message); } finally {
-      setEnCours(false);
-    }
+    } catch (e) { setErreur((e as Error).message); } finally { setEnCours(null); }
   }
 
   return (
     <>
-      <Entete
-        titre="Créations"
-        sous="Chaque vidéo produite pour vous, et qui l'a faite."
-      />
+      <Titre titre="Créations" />
+      {erreur && <p role="alert" className="text-sm text-red-ink">{erreur}</p>}
 
-      {erreur && <p role="alert" className="text-sm text-red-ink mb-4">{erreur}</p>}
-
-      {/* La sélection passe devant tout : elle bloque le départ d'une
-          vague, et elle est la seule chose ici qui ait une échéance. */}
-      {profils.length > 0 && (
-        <Zone
-          titre={aChoisir.length > 0 ? 'Des profils vous attendent' : 'Votre sélection'}
-          compte={profils.length}
-          action={
-            <Bouton ton="accent" onClick={() => setChoisir(true)}>
-              {aChoisir.length > 0 ? 'Voir les profils' : 'Revoir ma sélection'}
-            </Bouton>
-          }
-        >
-          <p className="px-5 py-5 text-md leading-relaxed">
-            {aChoisir.length > 0 ? (
-              <>
-                On a présélectionné <strong>{profils.length} créateur{profils.length > 1 ? 's' : ''}</strong> pour
-                la vague {profils[0].campagne}.{' '}
-                {aChoisir.length === profils.length
-                  ? 'Vous les voyez un par un, vous gardez ceux qui vous vont.'
-                  : `Il vous en reste ${aChoisir.length} à trancher.`}
-              </>
-            ) : (
-              <>
-                Vos {profils.length} réponses sont enregistrées. Ouvrez la sélection pour l&apos;envoyer, ou
-                pour changer d&apos;avis avant.
-              </>
-            )}
-          </p>
-        </Zone>
+      {brief && (
+        <Bloc titre="Relire le brief" action={<button type="button" className={ICONE} onClick={() => setBrief(null)} aria-label="Fermer le brief" title="Fermer"><X className="h-4 w-4" aria-hidden /></button>}>
+          <div className="-mx-5"><BriefAValider brief={brief} onFait={async () => { await recharger(); setBrief(null); }} /></div>
+        </Bloc>
       )}
 
-      <Zone titre="À valider" compte={attente.length}>
-        {attente.length === 0 ? (
-          <Vide>Rien n&apos;attend votre retour.</Vide>
-        ) : (
-          <div className="grid gap-px bg-line sm:grid-cols-2">
-            {attente.map((c) => (
-              <article key={c.id} className="bg-paper p-5 flex gap-5">
-                {/* Une vignette verticale : les vidéos le sont, et un grand
-                    cadre vide occuperait la page sans rien montrer. */}
-                <div
-                  className="w-[96px] shrink-0 aspect-[9/16] rounded-box border border-line flex items-end p-2"
-                  style={{ backgroundColor: c.teinte }}
-                >
-                  <span className="text-[10px] font-semibold uppercase text-ink-muted">{c.duree}</span>
-                </div>
-                <div className="min-w-0 flex flex-col">
-                  <h3 className="text-base font-medium">{c.titre}</h3>
-                  <Signature creation={c} />
-                  <p className="text-sm text-ink-muted mt-1">
-                    {produitDe.get(c.campagneId) ?? '—'}
-                    <br />
-                    {c.angle}
-                  </p>
-                  <p className="text-xs text-ink-faint mt-1">Déposée le {dateLongue(c.deposeLe)}</p>
-                  <div className="mt-auto pt-4 flex flex-wrap items-center gap-3">
-                    <Voir fichier={c.fichier} lien={c.lien} />
-                    <Bouton ton="accent" disabled={enCours} onClick={() => void valider(c.id)}>
-                      Valider
-                    </Bouton>
-                    <Bouton onClick={() => setARevoir(c)}>Demander une reprise</Bouton>
-                  </div>
-                </div>
-              </article>
-            ))}
-          </div>
-        )}
-      </Zone>
+      <Rangee>
+        <Bloc titre="À valider">
+          {briefsAttente.length + attente.length === 0 ? <Vide>Rien n’attend votre retour</Vide> : (
+            <Lignes>
+              {briefsAttente.map((b) => (
+                <Ligne key={b.campagneId} titre={`Brief · ${b.produit}`} sous={`Envoyé le ${dateCourte(b.envoyeLe)} · à valider avant le tournage`}
+                  fin={<button type="button" className={`${BOUTON} bg-ink text-paper`} onClick={() => setBrief(brief?.campagneId === b.campagneId ? null : b)}>Relire</button>} />
+              ))}
+              {attente.map((c) => (
+                <Ligne key={c.id} titre={c.titre}
+                  sous={<>{[c.source === 'studio' ? 'Créa Pulse' : `Vidéo${c.createur ? ` de ${c.createur}` : ''}`, c.duree && c.duree !== '—' ? c.duree : null].filter(Boolean).join(' · ')}{' · '}
+                    {c.source === 'studio' ? <VoirStudio creation={c} /> : <Voir fichier={c.fichier} lien={c.lien} titre={c.titre} />}</>}
+                  fin={<span className="flex items-center gap-2">
+                    <button type="button" className={ICONE} onClick={() => setARevoir(c)} aria-label="Demander une reprise" title="Demander une reprise"><X className="h-4 w-4" aria-hidden /></button>
+                    <button type="button" disabled={enCours === c.id} className={`${BOUTON} bg-ink text-paper`} onClick={() => void valider(c)}>Valider</button>
+                  </span>} />
+              ))}
+            </Lignes>
+          )}
+        </Bloc>
+        <Bloc titre="Livrées ce mois">
+          {livrees.length === 0 ? <Vide>Rien de livré ce mois-ci</Vide> : (
+            <Lignes>
+              {livrees.map((c) => (
+                <Ligne key={c.id} titre={c.titre} sous={c.motif ? `${c.statut === 'refusee' ? 'Refusée' : 'Reprise demandée'} : ${c.motif}` : c.createur ?? 'Pulse'}
+                  fin={c.statut === 'a_revoir' ? <Etiquette ton="orange">Reprise</Etiquette> : c.statut === 'refusee' ? <Etiquette ton="rouge">Refusée</Etiquette> : dateCourte(c.deposeLe)} />
+              ))}
+            </Lignes>
+          )}
+        </Bloc>
+      </Rangee>
 
-      <Zone titre="La suite" compte={suite.length}>
-        {suite.length === 0 ? (
-          <Vide>Aucune création pour l&apos;instant.</Vide>
-        ) : (
-          <ul className="divide-y divide-line">
-            {suite.map((c) => (
-              <li key={c.id} className="px-5 py-4 flex items-center gap-5">
-                <span
-                  className="w-9 h-12 rounded-[6px] shrink-0 border border-line"
-                  style={{ backgroundColor: c.teinte }}
-                  aria-hidden="true"
-                />
-                <div className="flex-1 min-w-0">
-                  <div className="flex items-center gap-3">
-                    <span className="text-base font-medium truncate">{c.titre}</span>
-                    <Statut valeur={c.statut} />
-                  </div>
-                  <p className="text-sm text-ink-muted truncate">
-                    {produitDe.get(c.campagneId) ?? '—'} · {c.angle}
-                  </p>
-                  <Signature creation={c} />
-                  {c.motif && <p className="text-sm text-red-ink mt-0.5">Reprise demandée : {c.motif}</p>}
-                  <Voir fichier={c.fichier} lien={c.lien} />
-                </div>
-                {c.statut === 'en_ligne' && (
-                  <div className="text-right shrink-0 text-sm tabular-nums">
-                    <div>{compact(c.vues)} vues</div>
-                    <div className="text-ink-faint">
-                      {c.ventes} vente{c.ventes > 1 ? 's' : ''}
-                    </div>
-                  </div>
-                )}
-              </li>
-            ))}
-          </ul>
-        )}
-      </Zone>
+      <Bloc titre="Ce qui vend">
+        {vend.length === 0 ? <Vide>Pas encore de vente reliée à une créa</Vide> : <Grille creas={vend} ventes />}
+      </Bloc>
 
-      <Zone titre="Vos créateurs" compte={createurs.length}>
-        {createurs.length === 0 ? (
-          <Vide>Aucun créateur engagé pour l&apos;instant.</Vide>
-        ) : (
-          <ul className="divide-y divide-line">
-            {createurs.map((cd) => (
-              <li key={cd.id} className="px-5 py-4 flex flex-wrap items-center gap-x-5 gap-y-2">
-                <span className="w-10 h-10 shrink-0 rounded-pill bg-inset border border-line grid place-items-center text-base font-bold text-ink-faint">
-                  {cd.prenom.charAt(0)}
-                </span>
-                <span className="min-w-0 flex-1">
-                  <span className="block text-base font-medium">{cd.prenom}</span>
-                  <span className="block text-sm text-ink-muted">
-                    {cd.compte ?? '—'}
-                    {cd.abonnes && ` · ${cd.abonnes} abonnés`}
-                    {cd.univers && ` · ${cd.univers}`}
-                  </span>
-                </span>
-                <span className="text-right shrink-0 text-sm tabular-nums">
-                  <span className="block">
-                    {cd.videosPubliees} vidéo{cd.videosPubliees > 1 ? 's' : ''} en ligne
-                  </span>
-                  <span className="block text-ink-faint">
-                    {nombre(cd.vues)} vue{cd.vues > 1 ? 's' : ''} · {cd.ventes} vente{cd.ventes > 1 ? 's' : ''}
-                  </span>
-                </span>
-              </li>
-            ))}
-          </ul>
-        )}
-      </Zone>
+      <Bloc titre="En ligne">
+        {enLigne.length === 0 ? <Vide>Aucune créa en ligne pour le moment</Vide> : <Grille creas={enLigne} />}
+      </Bloc>
 
-      {choisir && profils.length > 0 && (
-        <Profils profils={profils} onFermer={() => setChoisir(false)} onFait={recharger} />
-      )}
-
-      {aRevoir && (
-        <PanneauReprise
-          creation={aRevoir}
-          onFermer={() => setARevoir(null)}
-          onFait={recharger}
-        />
-      )}
+      {aRevoir && <PanneauReprise creation={aRevoir} onFermer={() => setARevoir(null)} onFait={recharger} />}
     </>
+  );
+}
+
+function Grille({ creas, ventes = false }: { creas: Creation[]; ventes?: boolean }) {
+  return (
+    <div className="grid grid-cols-2 gap-3.5 sm:grid-cols-3 lg:grid-cols-5">
+      {creas.map((c) => (
+        <div key={c.id} className="flex min-w-0 flex-col gap-1.5">
+          <VignetteCrea creation={c} />
+          <p className="mt-0.5 text-sm font-medium leading-snug">{c.titre}</p>
+          {ventes && <p className="text-[13px] tabular-nums"><b className="font-medium">{nombre(c.ventes)} vente{c.ventes > 1 ? 's' : ''}</b></p>}
+          <p className="text-[13px] text-ink-faint tabular-nums">
+            {c.vues ? `${compact(c.vues)} vues` : 'Pas encore relevé'}{` · ${c.createur ?? 'Pulse'}`}
+          </p>
+          {c.publieeLe && c.lien && <a href={c.lien} target="_blank" rel="noreferrer" className="text-[13px] text-ink-muted underline underline-offset-4">Voir le post</a>}
+        </div>
+      ))}
+    </div>
   );
 }
 
@@ -227,6 +133,8 @@ function PanneauReprise({
   const [motif, setMotif] = useState('');
   const [faute, setFaute] = useState('');
   const [enCours, setEnCours] = useState(false);
+  /* Une créa de l'agence peut aussi être abandonnée : pas de reprise. */
+  const [abandon, setAbandon] = useState(false);
 
   async function valider() {
     /* Sans motif, la vidéo revient à l'identique et on a perdu trois
@@ -237,7 +145,8 @@ function PanneauReprise({
     }
     setEnCours(true);
     try {
-      await demanderRevision(creation.id, motif.trim());
+      if (abandon) await refuserCrea(creation, motif.trim());
+      else await demanderRevision(creation, motif.trim());
       await onFait();
       onFermer();
     } catch(e) { setFaute((e as Error).message); } finally {
@@ -252,9 +161,15 @@ function PanneauReprise({
       ouvert
       onFermer={onFermer}
       onValider={valider}
-      valider="Envoyer la demande"
+      valider={abandon ? 'Refuser la créa' : 'Envoyer la demande'}
       enCours={enCours}
     >
+      {creation.source === 'studio' && (
+        <label className="mb-4 flex items-center gap-2.5 text-sm">
+          <input type="checkbox" checked={abandon} onChange={(e) => setAbandon(e.target.checked)} className="accent-[theme(colors.red)]" />
+          Je n&apos;en veux pas : pas de reprise
+        </label>
+      )}
       <Texte
         label="Ce qui ne va pas"
         valeur={motif}
@@ -265,41 +180,8 @@ function PanneauReprise({
         lignes={5}
         placeholder="Le prix affiché à l'écran n'est plus le bon."
         faute={faute}
-        aide="Transmis tel quel à l'équipe qui produit la vidéo."
+        aide="Transmis tel quel à l'équipe qui la produit."
       />
     </Panneau>
-  );
-}
-
-/**
- * Qui a fait cette vidéo.
- *
- * Le prénom et le compte, rien de plus. Le compte est cliquable quand
- * la vidéo est en ligne : c'est le post public, la marque peut le
- * vérifier elle-même plutôt que nous croire sur parole.
- */
-function Signature({ creation }: { creation: Creation }) {
-  if (!creation.createur) return null;
-  const nom = (
-    <>
-      <span className="font-medium text-ink">{creation.createur}</span>
-      {creation.compte && <span className="text-ink-muted"> {creation.compte}</span>}
-    </>
-  );
-  return (
-    <p className="text-sm mt-1">
-      {creation.lien ? (
-        <a
-          href={creation.lien}
-          target="_blank"
-          rel="noreferrer"
-          className="underline underline-offset-4 decoration-line-strong hover:decoration-ink transition-colors"
-        >
-          {nom}
-        </a>
-      ) : (
-        nom
-      )}
-    </p>
   );
 }

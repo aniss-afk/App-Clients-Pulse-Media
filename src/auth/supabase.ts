@@ -116,19 +116,27 @@ export function messageErreur(brut: string): string {
 export interface Invitation {
   email: string;
   marque: string;
+  compteExistant: boolean;
+  /** Le contact saisi par l'agence, pour accueillir par le prénom. */
+  contact?: string;
+  /** Les outils que l'agence demande de relier. */
+  outils?: string[];
+  /** Invité par un collègue : ni société ni outils à renseigner. */
+  collegue?: boolean;
 }
 
-async function invitation<T>(corps: Record<string, unknown>): Promise<T> {
+export class ErreurInvitation extends Error {
+  constructor(message: string, readonly code?: string) { super(message); }
+}
+
+async function invitation<T>(corps: Record<string, unknown>, accessToken?: string): Promise<T> {
   const r = await fetch(`${URL}/functions/v1/inviter-client`, {
     method: 'POST',
-    /* Aucune session ici, c'est tout l'objet du lien : le jeton fait
-       office d'authentification, d'où sa durée limitée et son usage
-       unique. La clé anonyme sert juste à franchir la passerelle. */
-    headers: { apikey: CLE, Authorization: `Bearer ${CLE}`, 'Content-Type': 'application/json' },
+    headers: { apikey: CLE, Authorization: `Bearer ${accessToken ?? CLE}`, 'Content-Type': 'application/json' },
     body: JSON.stringify(corps),
   });
   const d = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(d.erreur ?? `Erreur ${r.status}`);
+  if (!r.ok) throw new ErreurInvitation(d.erreur ?? `Erreur ${r.status}`, d.code);
   return d as T;
 }
 
@@ -139,3 +147,26 @@ export const verifierInvitation = (jeton: string) =>
 /** Le mot de passe choisi : le compte est créé et rattaché à la marque. */
 export const activerInvitation = (jeton: string, motDePasse: string) =>
   invitation<{ ok: true; email: string }>({ action: 'activer', jeton, motDePasse });
+
+/** Le titulaire confirme l'invitation avec sa propre session. */
+export const accepterInvitation = (jeton: string, accessToken: string) =>
+  invitation<{ ok: true; email: string }>({ action: 'activer', jeton }, accessToken);
+
+/** Envoie le lien pour choisir un nouveau mot de passe. La réponse est
+    la même que le compte existe ou non. */
+export async function demanderNouveauMotDePasse(email: string): Promise<void> {
+  const r = await fetch(`${URL}/functions/v1/mot-de-passe-oublie`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email, espace: 'clients' }),
+  });
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(d.erreur ?? `Erreur ${r.status}`);
+}
+
+/** Inviter un collègue dans l'espace de la marque : il reçoit un lien unique. */
+export async function inviterCollegue(email: string): Promise<{ resultat: string; destinataire: string }> {
+  const { data: { session } } = await supabase.auth.getSession();
+  if (!session) throw new ErreurInvitation('Connectez-vous pour inviter un collègue.');
+  return invitation({ action: 'collegue', email }, session.access_token);
+}

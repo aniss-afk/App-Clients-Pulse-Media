@@ -1,141 +1,222 @@
-import { FormEvent, useEffect, useState } from 'react';
-import { Check, Loader2 } from 'lucide-react';
-import { Entete, Zone } from '../ui/pieces';
-import { useDonnees } from '../donnees';
-import { enregistrerMarque } from '../services/espaceClient';
+import { FormEvent, ReactNode, useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
+import { Check, Loader2, LogOut, X } from 'lucide-react';
+import { useMoi } from '../auth/Porte';
+import { deconnecter, demanderNouveauMotDePasse, inviterCollegue } from '../auth/supabase';
+import { InvitationEnAttente, Membre, OUTILS, OutilMarque, ProfilMarque, annulerInvitationCollegue, enregistrerProfil, lireEquipe, lireOutils, lireProfil, lireRecapEmail, reglerRecapEmail, retirerCollegue, tvaDepuisSiren } from '../services/vue';
+import { Bloc, CHAMP, Champ, Etiquette, Ligne, Lignes, Rangee, Titre, Vide } from '../ui/qg';
 
 /**
- * Ce que la marque peut corriger elle-même.
- *
- * L'agence a rempli cette fiche en ouvrant le compte, avec ce qu'elle
- * savait au moment de vendre. Rien de tout cela n'est gravé : un site
- * change, un contact part, un secteur se précise.
- *
- * Ce qui n'apparaît pas ici n'est pas un oubli. Le statut, le budget et
- * la date d'entrée décrivent la relation commerciale, pas la marque :
- * ils appartiennent à l'agence, et la base les remet à leur valeur
- * quoi qu'on lui envoie.
+ * Réglages : la fiche de la marque, sa facturation, ses outils et son
+ * compte. Chaque carte s'enregistre seule ; un enregistrement réussi
+ * change l'icône du bouton, sans message.
  */
-const champ =
-  'w-full rounded-box border border-line-strong bg-paper px-4 py-3 text-md outline-none transition-colors focus:border-ink placeholder:text-ink-faint';
-
 export function Reglages() {
-  const { marque, recharger } = useDonnees();
-  const [v, setV] = useState({ nom: '', contact: '', site: '', telephone: '', secteur: '' });
-  const [etat, setEtat] = useState<'repos' | 'envoi' | 'fait'>('repos');
+  const moi = useMoi();
+  const [profil, setProfil] = useState<ProfilMarque | null>(null);
+  const [outils, setOutils] = useState<OutilMarque[]>([]);
   const [erreur, setErreur] = useState<string | null>(null);
-
   useEffect(() => {
-    if (!marque) return;
-    setV({
-      nom: marque.nom,
-      contact: marque.contact,
-      site: marque.site,
-      telephone: marque.telephone,
-      secteur: marque.secteur,
-    });
-  }, [marque]);
+    if (!moi?.clientId) return;
+    lireProfil(moi.clientId).then(setProfil).catch((e) => setErreur((e as Error).message));
+    lireOutils().then(setOutils).catch(() => setOutils([]));
+  }, [moi?.clientId]);
 
-  const set = (k: keyof typeof v) => (val: string) => {
-    setV((o) => ({ ...o, [k]: val }));
-    setEtat('repos');
-    setErreur(null);
-  };
-
-  async function envoyer(e: FormEvent) {
-    e.preventDefault();
-    if (!v.nom.trim()) return setErreur('Le nom de la marque ne peut pas être vide.');
-    setEtat('envoi');
-    try {
-      await enregistrerMarque(v);
-      await recharger();
-      setEtat('fait');
-    } catch (err) {
-      setErreur((err as Error).message);
-      setEtat('repos');
-    }
-  }
+  const champ = (k: keyof ProfilMarque, extra: Record<string, unknown> = {}) => ({
+    value: profil?.[k] ?? '',
+    onChange: (e: { target: { value: string } }) => setProfil((p) => (p ? { ...p, [k]: e.target.value } : p)),
+    className: CHAMP,
+    ...extra,
+  });
 
   return (
-    <div className="animate-rise">
-      <Entete titre="Réglages" sous="Tes informations, telles qu'on les a. Corrige ce qui a changé." />
-
-      <Zone titre="Ta marque">
-        <form onSubmit={envoyer} className="flex flex-col gap-3 max-w-[440px]">
-          <label className="flex flex-col gap-2">
-            <span className="text-sm font-semibold">Nom de la marque</span>
-            <input value={v.nom} onChange={(e) => set('nom')(e.target.value)} className={champ} />
-          </label>
-
-          <label className="flex flex-col gap-2">
-            <span className="text-sm font-semibold">Site</span>
-            <input
-              value={v.site}
-              onChange={(e) => set('site')(e.target.value)}
-              placeholder="tamarque.fr"
-              className={champ}
-            />
-          </label>
-
-          <label className="flex flex-col gap-2">
-            <span className="text-sm font-semibold">Secteur</span>
-            <input
-              value={v.secteur}
-              onChange={(e) => set('secteur')(e.target.value)}
-              placeholder="Beauté, mode, alimentaire…"
-              className={champ}
-            />
-          </label>
-
-          <label className="flex flex-col gap-2">
-            <span className="text-sm font-semibold">Contact</span>
-            <input
-              value={v.contact}
-              onChange={(e) => set('contact')(e.target.value)}
-              placeholder="La personne qu'on appelle"
-              className={champ}
-            />
-          </label>
-
-          <label className="flex flex-col gap-2">
-            <span className="text-sm font-semibold">Téléphone</span>
-            <input
-              value={v.telephone}
-              onChange={(e) => set('telephone')(e.target.value)}
-              placeholder="06 12 34 56 78"
-              className={champ}
-            />
-          </label>
-
-          {erreur && (
-            <p className="text-sm text-red-ink bg-red-pale rounded-box px-3.5 py-2.5" role="alert">
-              {erreur}
-            </p>
+    <>
+      <Titre titre="Réglages" />
+      {erreur && <p role="alert" className="rounded-box bg-red-pale px-4 py-2.5 text-sm text-red-ink">{erreur}</p>}
+      <Rangee sens="gauche">
+        <Carte titre="Votre marque" profil={profil} cles={['nom', 'site', 'contact', 'telephone', 'taux_marge', 'objectif_mois']}>
+          <Champ libelle="Nom de la marque"><input {...champ('nom')} /></Champ>
+          <Champ libelle="Site"><input {...champ('site', { inputMode: 'url' })} /></Champ>
+          <Champ libelle="Contact principal"><input {...champ('contact')} /></Champ>
+          <Champ libelle="Téléphone"><input {...champ('telephone', { inputMode: 'tel' })} /></Champ>
+          <Champ libelle="Taux de marge brute (%)"><input {...champ('taux_marge', { inputMode: 'decimal', placeholder: 'ex. 60' })} /></Champ>
+          <Champ libelle="Objectif de ventes du mois (€)"><input {...champ('objectif_mois', { inputMode: 'decimal', placeholder: 'ex. 25000' })} /></Champ>
+        </Carte>
+        <Bloc titre="Compte">
+          <Lignes>
+            <Ligne titre={moi?.nom ?? moi?.email} sous={moi?.email} />
+            <MotDePasse email={moi?.email ?? ''} />
+            <RecapEmail />
+            <Ligne titre="Se déconnecter" fin={
+              <button type="button" onClick={() => void deconnecter()} title="Se déconnecter" aria-label="Se déconnecter" className="grid h-[34px] w-[34px] place-items-center rounded-pill border border-line text-ink-muted hover:text-ink">
+                <LogOut className="h-4 w-4" strokeWidth={1.7} aria-hidden />
+              </button>
+            } />
+          </Lignes>
+        </Bloc>
+      </Rangee>
+      <Rangee sens="droite">
+        <Carte titre="Facturation" profil={profil} cles={['raison_sociale', 'siret', 'tva_intracom', 'adresse_facturation', 'email_facturation']} uneColonne
+          avant={(p) => ({ ...p, tva_intracom: p.tva_intracom || tvaDepuisSiren(p.siret.replace(/\D/g, '').slice(0, 9)) || '' })}>
+          <Champ libelle="Raison sociale" plein><input {...champ('raison_sociale')} /></Champ>
+          <Champ libelle="SIRET" plein><input {...champ('siret', { inputMode: 'numeric', placeholder: '14 chiffres' })} /></Champ>
+          <Champ libelle="TVA intracommunautaire" plein><input {...champ('tva_intracom', { placeholder: 'Calculée depuis le SIRET' })} /></Champ>
+          <Champ libelle="Adresse de facturation" plein><input {...champ('adresse_facturation')} /></Champ>
+          <Champ libelle="E-mail de facturation" plein><input {...champ('email_facturation', { type: 'email' })} /></Champ>
+        </Carte>
+        <Bloc titre="Vos outils" action={<Link to="/outils" className="rounded-pill border border-line px-3.5 py-1.5 text-sm">Gérer</Link>}>
+          {outils.length === 0 ? <Vide>Aucun outil demandé pour le moment</Vide> : (
+            <Lignes>
+              {outils.map((o) => (
+                <Ligne key={o.outil} titre={OUTILS[o.outil].nom} sous={OUTILS[o.outil].detail} fin={
+                  o.etat === 'relie'
+                    ? <span title="Relié" aria-label="Relié" className="grid h-[30px] w-[30px] place-items-center rounded-pill bg-inset"><Check className="h-4 w-4" strokeWidth={2.4} aria-hidden /></span>
+                    : o.etat === 'envoye' ? <Etiquette ton="gris">Envoyé à l’agence</Etiquette>
+                    : <Etiquette ton="orange">À relier</Etiquette>
+                } />
+              ))}
+            </Lignes>
           )}
+        </Bloc>
+      </Rangee>
+      <Equipe />
+    </>
+  );
+}
 
-          <div className="flex items-center gap-3">
-            <button
-              type="submit"
-              disabled={etat === 'envoi'}
-              className="inline-flex items-center gap-2 rounded-pill bg-ink text-paper px-5 py-2.5 text-base font-medium transition-colors hover:bg-ink/90 disabled:opacity-40"
-            >
-              {etat === 'envoi' ? <><Loader2 className="w-4 h-4 animate-spin" /> Un instant…</> : 'Enregistrer'}
-            </button>
-            {etat === 'fait' && (
-              <span className="flex items-center gap-1.5 text-sm text-ink-muted">
-                <Check className="w-4 h-4" strokeWidth={2.2} /> Enregistré
-              </span>
-            )}
-          </div>
-        </form>
+/**
+ * L'équipe de la marque : qui a accès à l'espace, les invitations en
+ * attente, et l'invitation d'un collègue (lien unique, 14 jours). Mêmes
+ * droits pour tous ; le contact principal ne se retire pas d'ici.
+ */
+function Equipe() {
+  const [membres, setMembres] = useState<Membre[] | null>(null);
+  const [invitations, setInvitations] = useState<InvitationEnAttente[]>([]);
+  const [email, setEmail] = useState('');
+  const [etat, setEtat] = useState<'repos' | 'envoi' | 'fait'>('repos');
+  const [faute, setFaute] = useState<string | null>(null);
+  const [pause, setPause] = useState(false);
 
-        {marque?.email && (
-          <p className="mt-6 pt-5 border-t border-line text-sm text-ink-muted">
-            Connecté avec <span className="font-medium text-ink">{marque.email}</span>. Pour changer
-            d&apos;adresse, écris-nous : c&apos;est elle qui ouvre ton espace.
-          </p>
-        )}
-      </Zone>
-    </div>
+  const relire = () => lireEquipe().then((e) => { setMembres(e.membres); setInvitations(e.invitations); }).catch((e) => { setMembres([]); setFaute((e as Error).message); });
+  useEffect(() => { void relire(); }, []);
+
+  async function inviter(e: FormEvent) {
+    e.preventDefault();
+    setEtat('envoi'); setFaute(null); setPause(false);
+    try {
+      const r = await inviterCollegue(email.trim());
+      if (r.resultat === 'compose') setPause(true);
+      else if (r.resultat === 'erreur') throw new Error('L’e-mail n’a pas pu partir. Réessayez.');
+      else { setEmail(''); setEtat('fait'); }
+      await relire();
+    } catch (err) { setFaute((err as Error).message); } finally { setEtat((x) => (x === 'envoi' ? 'repos' : x)); }
+  }
+  async function geste(f: () => Promise<void>) {
+    setFaute(null);
+    try { await f(); await relire(); } catch (err) { setFaute((err as Error).message); }
+  }
+  const icone = 'grid h-8 w-8 place-items-center rounded-pill border border-line text-ink-muted hover:text-ink';
+
+  return (
+    <Bloc titre="Équipe">
+      <form onSubmit={(e) => void inviter(e)} className="flex flex-wrap items-end gap-2.5">
+        <Champ libelle="Inviter un collègue">
+          <input type="email" required value={email} onChange={(e) => { setEmail(e.target.value); if (etat === 'fait') setEtat('repos'); }}
+            placeholder="prenom@votremarque.fr" autoComplete="off" className={`${CHAMP} sm:w-[320px]`} />
+        </Champ>
+        <button type="submit" disabled={etat === 'envoi' || !email.trim()} className="inline-flex h-[46px] items-center gap-2 rounded-pill bg-ink px-4 text-sm text-paper disabled:opacity-60">
+          {etat === 'envoi' ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : etat === 'fait' ? <Check className="h-4 w-4" aria-hidden /> : null}
+          Inviter
+        </button>
+      </form>
+      {pause && <p role="status" className="rounded-box bg-warning-bg px-3.5 py-2 text-sm text-warning">L’envoi des e-mails est en pause chez Pulse : l’invitation n’est pas partie. Réessayez plus tard.</p>}
+      {faute && <p role="alert" className="text-sm text-red-ink">{faute}</p>}
+      {membres === null ? <Vide>Chargement…</Vide> : membres.length + invitations.length === 0 ? <Vide>Personne d’autre n’a accès pour le moment</Vide> : (
+        <Lignes>
+          {membres.map((m) => (
+            <Ligne key={m.id} titre={m.nom || m.email} sous={[m.nom ? m.email : null, m.principal ? 'Contact principal' : null, m.moi ? 'Vous' : null].filter(Boolean).join(' · ') || undefined}
+              fin={!m.moi && !m.principal ? (
+                <button type="button" className={icone} onClick={() => { if (window.confirm(`Retirer l’accès de ${m.email} à l’espace ?`)) void geste(() => retirerCollegue(m.id)); }} aria-label={`Retirer l’accès de ${m.email}`} title="Retirer l’accès"><X className="h-4 w-4" aria-hidden /></button>
+              ) : undefined} />
+          ))}
+          {invitations.map((i) => (
+            <Ligne key={i.id} titre={i.email} sous={`Invitation envoyée · valable jusqu’au ${new Date(i.expire_le).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' })}`}
+              fin={<button type="button" className={icone} onClick={() => void geste(() => annulerInvitationCollegue(i.id))} aria-label={`Annuler l’invitation de ${i.email}`} title="Annuler l’invitation"><X className="h-4 w-4" aria-hidden /></button>} />
+          ))}
+        </Lignes>
+      )}
+    </Bloc>
+  );
+}
+
+/** Une carte de champs, enregistrée d'un bouton. */
+function Carte({ titre, profil, cles, children, uneColonne = false, avant }: {
+  titre: string; profil: ProfilMarque | null; cles: (keyof ProfilMarque)[]; children: ReactNode; uneColonne?: boolean;
+  avant?: (p: ProfilMarque) => ProfilMarque;
+}) {
+  const [etat, setEtat] = useState<'repos' | 'envoi' | 'fait'>('repos');
+  const [faute, setFaute] = useState<string | null>(null);
+  const envoyer = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!profil) return;
+    setEtat('envoi');
+    setFaute(null);
+    try {
+      const p = avant ? avant(profil) : profil;
+      await enregistrerProfil(Object.fromEntries(cles.map((k) => [k, p[k]])));
+      setEtat('fait');
+    } catch (err) {
+      setFaute((err as Error).message);
+      setEtat('repos');
+    }
+  };
+  return (
+    <Bloc titre={titre} action={
+      <button form={`f-${titre}`} type="submit" disabled={!profil || etat === 'envoi'} className="inline-flex items-center gap-2 rounded-pill bg-ink px-4 py-1.5 text-sm text-paper disabled:opacity-60">
+        {etat === 'envoi' ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : etat === 'fait' ? <Check className="h-4 w-4" aria-hidden /> : null}
+        Enregistrer
+      </button>
+    }>
+      <form id={`f-${titre}`} onSubmit={envoyer} onChange={() => etat === 'fait' && setEtat('repos')} className={uneColonne ? 'grid gap-3.5' : 'grid gap-3.5 sm:grid-cols-2'}>
+        {children}
+      </form>
+      {faute && <p role="alert" className="text-sm text-red-ink">{faute}</p>}
+    </Bloc>
+  );
+}
+
+/** Le récapitulatif du matin, par personne : une ligne, un interrupteur. */
+function RecapEmail() {
+  const [oui, setOui] = useState<boolean | null>(null);
+  const [faute, setFaute] = useState<string | null>(null);
+  useEffect(() => { lireRecapEmail().then(setOui).catch(() => setOui(true)); }, []);
+  const changer = () => {
+    if (oui === null) return;
+    const suivant = !oui;
+    setOui(suivant);
+    setFaute(null);
+    reglerRecapEmail(suivant).catch((e) => { setOui(!suivant); setFaute((e as Error).message); });
+  };
+  return (
+    <>
+      <Ligne titre="Récapitulatif par e-mail" sous="Chaque matin, s’il y a du nouveau" fin={
+        <button type="button" role="switch" aria-checked={oui === true} aria-label="Récapitulatif par e-mail" disabled={oui === null} onClick={changer}
+          className={`relative h-6 w-11 rounded-pill transition-colors ${oui ? 'bg-ink' : 'bg-line-strong'}`}>
+          <span className={`absolute top-0.5 h-5 w-5 rounded-pill bg-paper transition-all ${oui ? 'left-[22px]' : 'left-0.5'}`} />
+        </button>
+      } />
+      {faute && <p role="alert" className="text-sm text-red-ink">{faute}</p>}
+    </>
+  );
+}
+
+function MotDePasse({ email }: { email: string }) {
+  const [envoye, setEnvoye] = useState(false);
+  return (
+    <Ligne titre="Mot de passe" fin={
+      <button type="button" disabled={envoye || !email} onClick={() => void demanderNouveauMotDePasse(email).then(() => setEnvoye(true))} className="rounded-pill border border-line px-3.5 py-1.5 text-sm disabled:opacity-60">
+        {envoye ? <Check className="h-4 w-4" aria-label="Lien envoyé" /> : 'Changer'}
+      </button>
+    } />
   );
 }

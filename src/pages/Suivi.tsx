@@ -1,158 +1,172 @@
-import { useMemo, useState } from 'react';
+import { FormEvent, useMemo, useState } from 'react';
 import { useDonnees } from '../donnees';
-import { Entete, Statut, Vide, Zone } from '../ui/pieces';
-import { NOM_CANAL, repondreSuivi, type SuiviClient } from '../services/espaceClient';
-import { dateLongue, euro } from '../lib';
+import { NOM_CANAL, envoyerDemande, repondreSuivi, type SuiviClient } from '../services/espaceClient';
+import { CHAMP, Bloc, Etiquette, Ligne, Lignes, Rangee, Titre, Vide } from '../ui/qg';
+import { dateCourte, euro, mois as libelleMois } from '../lib';
+
+const NOM_DOCUMENT: Record<string, string> = { facture: 'Facture', contrat: 'Contrat', brief: 'Brief', rapport: 'Rapport' };
+const ETAT_DEMANDE: Record<string, string> = { envoyee: 'Envoyée', prise_en_compte: 'En cours', traitee: 'Traitée' };
 
 /**
- * Une frise, du passé au prévu.
- *
- * « Journal » et « Roadmap » étaient deux pages pour une même ligne du
- * temps : ce que l'agence a fait d'un côté, ce qu'elle va faire de
- * l'autre, et à la marque de deviner de quel côté chercher. Elles se
- * rejoignent ici, dans le même ordre, avec un repère à aujourd'hui.
- *
- * Le passé reste visible : c'est lui qui rend le futur crédible.
+ * Suivi : ce qu'on a fait, ce qui arrive, les rapports et les demandes
+ * de la marque (maquette validée le 07/12). Le passé reste visible :
+ * c'est lui qui rend le futur crédible.
  */
-
-type Ligne = {
-  cle: string;
-  date: string;
-  titre: string;
-  detail: string;
-  /* Une étape de la feuille de route, ou une action menée sur le
-     compte. Les deux se lisent dans la même colonne mais ne se
-     confondent pas : l'une est une promesse, l'autre un fait. */
-  genre: 'etape' | 'action';
-  statut?: string;
-  marge?: string | null;
-};
-
 export function Suivi() {
-  const { etapes, actions, campagnes, chargement, suivi, rapports, recharger } = useDonnees();
-
+  const { etapes, actions, campagnes, chargement, suivi, rapports, recharger, documents, demandes } = useDonnees();
   const produitDe = useMemo(() => new Map(campagnes.map((c) => [c.id, c.produit])), [campagnes]);
+  const aujourdHui = new Date().toISOString().slice(0, 10);
 
-  const lignes = useMemo<Ligne[]>(() => {
-    const desEtapes: Ligne[] = etapes.map((e) => ({
-      cle: `e-${e.id}`,
-      date: e.date,
-      titre: e.titre,
-      detail: e.detail,
-      genre: 'etape',
-      statut: e.statut,
-      marge: e.campagneId ? produitDe.get(e.campagneId) ?? null : null,
-    }));
-    const desActions: Ligne[] = actions.map((a) => ({
-      cle: `a-${a.id}`,
-      date: a.date,
-      titre: a.action,
-      /* La raison d'abord, le résultat ensuite : c'est l'ordre dans
-         lequel on décide, et celui dans lequel ça se relit. */
-      detail: a.resultat ? `${a.raison}\n→ ${a.resultat}` : a.raison,
-      genre: 'action',
-      marge: NOM_CANAL[a.canal],
-    }));
-    return [...desEtapes, ...desActions].sort((x, y) => (x.date < y.date ? 1 : -1));
-  }, [etapes, actions, produitDe]);
+  const fait = useMemo(() => [
+    ...actions.map((a) => ({ cle: `a-${a.id}`, date: a.date, titre: a.action, sous: a.resultat ? `${NOM_CANAL[a.canal]} · ${a.resultat}` : NOM_CANAL[a.canal] })),
+    ...etapes.filter((e) => e.statut === 'fait').map((e) => ({ cle: `e-${e.id}`, date: e.date, titre: e.titre, sous: e.campagneId ? produitDe.get(e.campagneId) ?? '' : '' })),
+  ].filter((l) => l.date <= aujourdHui).sort((x, y) => (x.date < y.date ? 1 : -1)), [actions, etapes, produitDe, aujourdHui]);
+
+  const arrive = useMemo(() => etapes.filter((e) => e.statut !== 'fait')
+    .sort((x, y) => (x.date < y.date ? -1 : 1)), [etapes]);
+
+  /* Les rapports du mois : un par mois écoulé depuis la première campagne, six au plus. */
+  const moisRapports = useMemo(() => {
+    const debut = campagnes.map((c) => c.debut).sort()[0]?.slice(0, 7);
+    const liste: string[] = [];
+    const d = new Date();
+    for (let i = 1; i <= 6; i++) {
+      const m = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() - i, 1)).toISOString().slice(0, 7);
+      if (debut && m < debut) break;
+      liste.push(m);
+    }
+    return liste;
+  }, [campagnes]);
 
   if (chargement) return <Vide>Chargement…</Vide>;
-
-  const aujourdHui = new Date().toISOString().slice(0, 10);
-  const aVenir = lignes.filter((l) => l.date > aujourdHui).reverse();
-  const passees = lignes.filter((l) => l.date <= aujourdHui);
+  const ouvertes = suivi.filter((x) => x.statut === 'ouverte');
 
   return (
     <>
-      <Entete titre="Suivi" sous="Ce qui est prévu, ce qui a été fait, dans l'ordre." />
+      <Titre titre="Suivi" />
 
-      <Zone titre="Demandes de l'agence" compte={suivi.filter(x => x.statut === 'ouverte').length}>
-        {suivi.length === 0 ? <Vide>Aucune demande partagée.</Vide> : <ul className="divide-y divide-line">{suivi.map(l => <LigneSuivi key={`${l.type}-${l.id}`} ligne={l} onFait={recharger} />)}</ul>}
-      </Zone>
-      <Zone titre="Rapports partagés" compte={rapports.length}>
-        {rapports.length === 0 ? <Vide>Aucun rapport publié par l'agence.</Vide> : <ul className="divide-y divide-line">{rapports.map(r => <li key={r.id} className="px-5 py-4"><details><summary className="cursor-pointer font-medium">Rapport {r.periode === 'hebdo' ? 'hebdomadaire' : 'mensuel'} · {dateLongue(r.debut)} → {dateLongue(r.fin)}</summary><p className="mt-3 whitespace-pre-wrap text-sm">{r.contenu ?? 'Le rapport est disponible dans le document joint.'}</p>{r.drive_url?.startsWith('https://') && <a className="text-sm underline" href={r.drive_url} target="_blank" rel="noopener noreferrer">Ouvrir le document</a>}</details></li>)}</ul>}
-      </Zone>
-      <Zone titre="Campagnes" compte={campagnes.length}>
-        {campagnes.length === 0 ? (
-          <Vide>Aucune campagne pour le moment.</Vide>
-        ) : (
-          <ul className="divide-y divide-line">
-            {campagnes
-              .slice()
-              .sort((a, b) => (a.debut < b.debut ? 1 : -1))
-              .map((c) => (
-                <li key={c.id} className="px-5 py-4">
-                  <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-                    <div className="flex items-center gap-3">
-                      <span className="text-base font-medium">{c.produit}</span>
-                      <Statut valeur={c.statut} />
-                    </div>
-                    <span className="text-sm text-ink-faint tabular-nums">
-                      {dateLongue(c.debut)} → {dateLongue(c.fin)}
-                    </span>
-                  </div>
-                  <p className="text-sm text-ink-muted mt-1">
-                    {c.createursEngages} créateur{c.createursEngages > 1 ? 's' : ''} engagé
-                    {c.createursEngages > 1 ? 's' : ''} · {c.videosLivrees} / {c.videosAttendues} vidéos
-                    {c.prixTtc !== null && ` · produit à ${euro(c.prixTtc)}`}
-                  </p>
-                </li>
+      {ouvertes.length > 0 && (
+        <Bloc titre="On attend votre réponse">
+          <Lignes>{ouvertes.map((l) => <LigneSuivi key={`${l.type}-${l.id}`} ligne={l} onFait={recharger} />)}</Lignes>
+        </Bloc>
+      )}
+
+      <Rangee>
+        <Bloc titre="Ce qu’on a fait">
+          {fait.length === 0 ? <Vide>Rien encore</Vide> : (
+            <Lignes>{fait.slice(0, 12).map((l) => <Ligne key={l.cle} titre={l.titre} sous={l.sous || undefined} fin={dateCourte(l.date)} />)}</Lignes>
+          )}
+        </Bloc>
+        <Bloc titre="Ce qui arrive">
+          {arrive.length === 0 ? <Vide>Rien de planifié</Vide> : (
+            <Lignes>{arrive.map((e) => (
+              <Ligne key={e.id} titre={e.titre} sous={e.campagneId ? produitDe.get(e.campagneId) : undefined}
+                fin={e.statut === 'en_cours' ? <span className="flex items-center gap-2"><Etiquette ton="noir">En cours</Etiquette>{dateCourte(e.date)}</span> : dateCourte(e.date)} />
+            ))}</Lignes>
+          )}
+        </Bloc>
+      </Rangee>
+
+      <Rangee sens="droite">
+        <Bloc titre="Rapports mensuels">
+          {moisRapports.length + rapports.length === 0 ? <Vide>Le premier rapport arrive à la fin du mois</Vide> : (
+            <Lignes>
+              {moisRapports.map((m) => <Ligne key={m} titre={libelleMois(m).replace(/^./, (x) => x.toUpperCase())} sous="Ventes, pub, créations du mois" vers={`/rapports/${m}`} />)}
+              {rapports.map((r) => (
+                <Ligne key={r.id} titre={`Rapport ${r.periode === 'hebdo' ? 'de la semaine' : 'du mois'} · ${dateCourte(r.debut)}`}
+                  sous={r.contenu ? (r.contenu.length > 90 ? `${r.contenu.slice(0, 90).replace(/\s+\S*$/, '')}…` : r.contenu) : 'Document joint'}
+                  fin={r.drive_url?.startsWith('https://') ? <a className="underline underline-offset-4" href={r.drive_url} target="_blank" rel="noopener noreferrer">Ouvrir</a> : undefined} />
               ))}
-          </ul>
-        )}
-      </Zone>
+            </Lignes>
+          )}
+        </Bloc>
+        <Demandes demandes={demandes} onFait={recharger} />
+      </Rangee>
 
-      <Zone titre="À venir" compte={aVenir.length}>
-        {aVenir.length === 0 ? <Vide>Rien de planifié.</Vide> : <Frise lignes={aVenir} />}
-      </Zone>
-
-      <Zone titre="Déjà fait" compte={passees.length}>
-        {passees.length === 0 ? <Vide>Rien encore.</Vide> : <Frise lignes={passees} passe />}
-      </Zone>
+      <Rangee>
+        <Bloc titre="Campagnes">
+          {campagnes.length === 0 ? <Vide>Aucune campagne pour le moment</Vide> : (
+            <Lignes>
+              {campagnes.slice().sort((a, b) => (a.debut < b.debut ? 1 : -1)).map((c) => (
+                <Ligne key={c.id} titre={c.produit}
+                  sous={`${c.createursEngages} créateur${c.createursEngages > 1 ? 's' : ''} · ${c.videosLivrees} / ${c.videosAttendues} vidéos${c.prixTtc !== null ? ` · ${euro(c.prixTtc)}` : ''}`}
+                  fin={`${dateCourte(c.debut)} → ${dateCourte(c.fin)}`} />
+              ))}
+            </Lignes>
+          )}
+        </Bloc>
+        <Bloc titre="Documents">
+          {documents.length === 0 ? <Vide>Aucun document pour le moment</Vide> : (
+            <Lignes>
+              {documents.map((doc) => (
+                <Ligne key={doc.id} titre={doc.nom} sous={`${NOM_DOCUMENT[doc.type] ?? doc.type} · ${dateCourte(doc.date)}`}
+                  fin={doc.url?.startsWith('https://') ? <a className="underline underline-offset-4" href={doc.url} target="_blank" rel="noopener noreferrer">Ouvrir</a> : undefined} />
+              ))}
+            </Lignes>
+          )}
+        </Bloc>
+      </Rangee>
     </>
   );
 }
 
-function Frise({ lignes, passe = false }: { lignes: Ligne[]; passe?: boolean }) {
+function Demandes({ demandes, onFait }: { demandes: { id: string; date: string; texte: string; statut: string; reponse: string | null }[]; onFait: () => Promise<void> }) {
+  const [texte, setTexte] = useState('');
+  const [envoi, setEnvoi] = useState(false);
+  const [erreur, setErreur] = useState<string | null>(null);
+  async function envoyer(e: FormEvent) {
+    e.preventDefault();
+    setEnvoi(true);
+    setErreur(null);
+    try { await envoyerDemande(texte); setTexte(''); await onFait(); } catch (x) { setErreur((x as Error).message); } finally { setEnvoi(false); }
+  }
   return (
-    <ol className="px-5 py-5">
-      {lignes.map((l, i) => (
-        <li key={l.cle} className="flex gap-5">
-          {/* Le fil et la pastille : le rouge marque ce qui est en cours,
-              rien d'autre, sinon il ne marque plus rien. Une pastille
-              creuse pour une action déjà menée, pleine pour une étape :
-              on distingue le fait de la promesse sans une légende. */}
-          <div className="flex flex-col items-center shrink-0 w-3">
-            <span
-              className={`w-3 h-3 rounded-pill mt-1.5 ${
-                l.statut === 'en_cours'
-                  ? 'bg-red'
-                  : l.genre === 'action'
-                    ? 'border-2 border-ink/30'
-                    : passe
-                      ? 'bg-ink/30'
-                      : 'bg-ink/15 border border-line-strong'
-              }`}
-            />
-            {i < lignes.length - 1 && <span className="w-px flex-1 bg-line my-1.5" />}
-          </div>
-          <div className={`pb-6 min-w-0 ${passe ? 'opacity-80' : ''}`}>
-            <div className="text-sm text-ink-faint tabular-nums">{dateLongue(l.date)}</div>
-            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 mt-0.5">
-              <span className="text-base font-medium">{l.titre}</span>
-              {l.marge && <span className="text-xs text-ink-faint">{l.marge}</span>}
-            </div>
-            <p className="text-sm text-ink-muted mt-1 whitespace-pre-line leading-relaxed">{l.detail}</p>
-          </div>
-        </li>
-      ))}
-    </ol>
+    <Bloc titre="Vos demandes">
+      <form onSubmit={(e) => void envoyer(e)} className="flex flex-col gap-2.5">
+        <label htmlFor="demande" className="text-[13px] text-ink-faint">Votre demande</label>
+        <textarea id="demande" rows={3} value={texte} onChange={(e) => setTexte(e.target.value)} className={CHAMP} placeholder="Une question, un produit à pousser, une date à retenir" />
+        <div><button type="submit" disabled={envoi || !texte.trim()} className="rounded-pill bg-ink px-3.5 py-1.5 text-[13px] font-medium text-paper disabled:opacity-50">Envoyer</button></div>
+        {erreur && <p role="alert" className="text-sm text-red-ink">{erreur}</p>}
+      </form>
+      {demandes.length === 0 ? <Vide>Aucune demande pour le moment</Vide> : (
+        <Lignes>
+          {demandes.slice().sort((a, b) => (a.date < b.date ? 1 : -1)).map((d) => (
+            <Ligne key={d.id} titre={d.texte} sous={d.reponse ? `Répondu : ${d.reponse}` : ETAT_DEMANDE[d.statut] ?? d.statut} fin={dateCourte(d.date)} />
+          ))}
+        </Lignes>
+      )}
+    </Bloc>
   );
 }
 
-function LigneSuivi({ligne:l,onFait}:{ligne:SuiviClient;onFait:()=>Promise<void>}) {
-  const [motif,setMotif]=useState(''); const [erreur,setErreur]=useState(''); const [envoi,setEnvoi]=useState(false);
-  async function repondre(decision:'valider'|'refuser'|'terminer') { setEnvoi(true);setErreur('');try {await repondreSuivi(l.type,l.id,decision,motif);await onFait();}catch(e){setErreur((e as Error).message);}finally{setEnvoi(false);} }
-  const actionnable=l.statut==='ouverte' && (l.genre==='a_valider'||l.genre==='attente_marque');
-  return <li className="px-5 py-4"><p className="font-medium">{l.titre}</p>{l.detail && <p className="text-sm text-ink-muted whitespace-pre-line">{l.detail}</p>}<p className="text-xs text-ink-faint mt-1">{l.echeance ? `Échéance : ${dateLongue(l.echeance)} · `:''}{({ouverte:'En attente',validee:'Validée',refusee:'Retour envoyé',terminee:'Terminée',ecartee:'Écartée'} as Record<string,string>)[l.statut] ?? l.statut}</p>{l.reponse && <p className="text-sm mt-2">Votre réponse : {l.reponse}</p>}{actionnable && <div className="mt-3 flex flex-wrap gap-3 items-center">{l.genre==='a_valider' ? <><button disabled={envoi} type="button" onClick={()=>void repondre('valider')} className="text-sm underline">Valider</button><label className="text-sm">Votre retour <input value={motif} onChange={e=>setMotif(e.target.value)} className="border border-line rounded-box p-2" /></label><button disabled={envoi} type="button" onClick={()=>void repondre('refuser')} className="text-sm underline">Demander une modification</button></>:<button disabled={envoi} type="button" onClick={()=>void repondre('terminer')} className="text-sm underline">C'est fait</button>}</div>}{erreur && <p role="alert" className="text-sm text-red-ink mt-2">{erreur}</p>}</li>;
+function LigneSuivi({ ligne: l, onFait }: { ligne: SuiviClient; onFait: () => Promise<void> }) {
+  const [motif, setMotif] = useState('');
+  const [erreur, setErreur] = useState('');
+  const [envoi, setEnvoi] = useState(false);
+  async function repondre(decision: 'valider' | 'refuser' | 'terminer') {
+    setEnvoi(true); setErreur('');
+    try { await repondreSuivi(l.type, l.id, decision, motif); await onFait(); } catch (e) { setErreur((e as Error).message); } finally { setEnvoi(false); }
+  }
+  const bouton = 'rounded-pill px-3.5 py-1.5 text-[13px] font-medium';
+  return (
+    <div className="flex flex-col gap-2 py-3 first:pt-1">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <span className="min-w-0 flex-1">
+          <span className="block font-medium">{l.titre}</span>
+          {l.detail && <span className="block whitespace-pre-line text-sm text-ink-faint">{l.detail}</span>}
+        </span>
+        {l.echeance && <span className="text-sm text-ink-muted tabular-nums">avant le {dateCourte(l.echeance)}</span>}
+      </div>
+      {l.genre === 'a_valider' ? (
+        <div className="flex flex-wrap items-center gap-2">
+          <input value={motif} onChange={(e) => setMotif(e.target.value)} aria-label="Votre retour" placeholder="Votre retour, si quelque chose ne va pas" className={`${CHAMP} w-full min-w-0 py-1.5 sm:w-auto sm:flex-1`} />
+          <button type="button" disabled={envoi} className={`${bouton} border border-line`} onClick={() => void repondre('refuser')}>Demander une modification</button>
+          <button type="button" disabled={envoi} className={`${bouton} bg-ink text-paper`} onClick={() => void repondre('valider')}>Valider</button>
+        </div>
+      ) : l.genre === 'attente_marque' ? (
+        <div><button type="button" disabled={envoi} className={`${bouton} bg-ink text-paper`} onClick={() => void repondre('terminer')}>C’est fait</button></div>
+      ) : null}
+      {erreur && <p role="alert" className="text-sm text-red-ink">{erreur}</p>}
+    </div>
+  );
 }

@@ -1,3 +1,4 @@
+import { Logo } from '../ui/qg';
 import { useMemo } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { DonneesProvider, useDonnees } from '../donnees';
@@ -107,7 +108,7 @@ function Corps() {
 
         <header className="flex items-start justify-between gap-6 pb-6 border-b border-line">
           <div>
-            <img src="/logo.webp" alt="Pulse Media" className="h-[22px] w-auto mb-5" />
+            <Logo className="h-[18px] w-auto self-start mb-5" />
             <h1 className="text-3xl font-bold tracking-[-0.02em]">{d.marque?.nom}</h1>
             <p className="mt-1 text-md text-ink-muted">Rapport de {libelleMois(m)}{periode.debut <= periode.fin && m === jourUTC().slice(0, 7) ? ` · au ${Number(periode.fin.slice(8, 10))}` : ''}</p>
           </div>

@@ -29,6 +29,12 @@ import {
   getProfils,
   getDemandes,
   getDocuments,
+  getTempsForts,
+  getBriefs,
+  BriefMarque,
+  getObjectifs,
+  TempsFort,
+  ObjectifMois,
   getEtapes,
   getMarque,
   getMetriques,
@@ -41,6 +47,11 @@ import {
  * Les écrans se recoupent — les créations d'une campagne, la période
  * du graphique, le compteur du menu — et une requête par écran ferait
  * clignoter les mêmes chiffres à chaque navigation.
+ *
+ * Chaque source se charge pour elle-même : une lecture qui échoue
+ * (les rapports, les temps forts) ne bloque plus tout l'espace. Seule
+ * la fiche de la marque est indispensable. Les manques sont nommés
+ * dans un bandeau, avec « Réessayer ».
  */
 interface Donnees {
   suivi: SuiviClient[];
@@ -56,6 +67,11 @@ interface Donnees {
   actions: ActionAgence[];
   demandes: Demande[];
   documents: Document[];
+  tempsForts: TempsFort[];
+  briefs: BriefMarque[];
+  objectifs: ObjectifMois[];
+  /** Les sources qui n'ont pas pu être lues au dernier chargement. */
+  manques: string[];
   periode: Periode;
   setPeriode: (p: Periode) => void;
   chargement: boolean;
@@ -63,6 +79,13 @@ interface Donnees {
 }
 
 const Ctx = createContext<Donnees | null>(null);
+
+const NOMS_SOURCES: Record<string, string> = {
+  campagnes: 'les campagnes', creations: 'les créations', createurs: 'les créateurs', profils: 'les profils',
+  etapes: 'les étapes', metriques: 'les chiffres des régies', ca: 'le chiffre d’affaires', actions: 'le journal',
+  demandes: 'vos demandes', documents: 'les documents', suivi: 'le suivi', rapports: 'les rapports',
+  tempsForts: 'les temps forts', briefs: 'les briefs', objectifs: 'les objectifs',
+};
 
 export function DonneesProvider({ children }: { children: ReactNode }) {
   const [etat, setEtat] = useState<Omit<Donnees, 'periode' | 'setPeriode' | 'recharger'>>({
@@ -78,6 +101,10 @@ export function DonneesProvider({ children }: { children: ReactNode }) {
     actions: [],
     demandes: [],
     documents: [],
+    tempsForts: [],
+    briefs: [],
+    objectifs: [],
+    manques: [],
     chargement: true,
   });
 
@@ -87,24 +114,26 @@ export function DonneesProvider({ children }: { children: ReactNode }) {
 
   const [erreur,setErreur] = useState<string|null>(null);
   const recharger = useCallback(async () => {
-    try {
-    const [marque, campagnes, creations, createurs, profils, etapes, metriques, ca, actions, demandes, documents, suivi, rapports] =
-      await Promise.all([
-        getMarque(),
-        getCampagnes(),
-        getCreations(),
-        getCreateurs(),
-        getProfils(),
-        getEtapes(),
-        getMetriques(),
-        getCa(),
-        getActions(),
-        getDemandes(),
-        getDocuments(), getSuivi(), getRapports(),
-      ]);
-    setEtat({ marque, campagnes, creations, createurs, profils, etapes, metriques, ca, actions, demandes, documents, suivi, rapports, chargement: false });
+    const sources = {
+      campagnes: getCampagnes, creations: getCreations, createurs: getCreateurs, profils: getProfils,
+      etapes: getEtapes, metriques: getMetriques, ca: getCa, actions: getActions, demandes: getDemandes,
+      documents: getDocuments, suivi: getSuivi, rapports: getRapports, tempsForts: getTempsForts, objectifs: getObjectifs, briefs: getBriefs,
+    } as const;
+    const noms = Object.keys(sources) as (keyof typeof sources)[];
+    const [marque, ...reste] = await Promise.allSettled([getMarque(), ...noms.map((n) => sources[n]())]);
+    if (marque.status === 'rejected') {
+      setErreur((marque.reason as Error).message);
+      setEtat((v) => ({ ...v, chargement: false }));
+      throw marque.reason;
+    }
+    const lu: Record<string, unknown[]> = {};
+    const manques: string[] = [];
+    reste.forEach((r, i) => {
+      if (r.status === 'fulfilled') lu[noms[i]] = r.value as unknown[];
+      else { lu[noms[i]] = []; manques.push(NOMS_SOURCES[noms[i]]); }
+    });
+    setEtat({ ...(lu as unknown as Omit<Donnees, 'periode' | 'setPeriode' | 'recharger' | 'marque' | 'manques' | 'chargement'>), marque: marque.value, manques, chargement: false });
     setErreur(null);
-    } catch(e) { setErreur((e as Error).message); setEtat(v => ({...v,chargement:false})); throw e; }
   }, []);
 
   useEffect(() => {
@@ -118,7 +147,13 @@ export function DonneesProvider({ children }: { children: ReactNode }) {
 
   return <Ctx.Provider value={valeur}>
 
-    {erreur && <p className="text-sm px-5 py-3 text-red-ink" role="alert">Données indisponibles : {erreur} <button type="button" onClick={() => void recharger().catch(() => undefined)}>Réessayer</button></p>}
+    {erreur && <p className="text-sm px-5 py-3 text-red-ink" role="alert">Données indisponibles : {erreur} <button type="button" className="underline underline-offset-4" onClick={() => void recharger().catch(() => undefined)}>Réessayer</button></p>}
+    {!erreur && etat.manques.length > 0 && (
+      <p className="text-sm px-5 py-3 text-warning bg-warning-bg" role="status">
+        Pas pu lire : {etat.manques.join(', ')}.{' '}
+        <button type="button" className="underline underline-offset-4" onClick={() => void recharger().catch(() => undefined)}>Réessayer</button>
+      </p>
+    )}
     {(!erreur || etat.marque) && children}
   </Ctx.Provider>;
 }

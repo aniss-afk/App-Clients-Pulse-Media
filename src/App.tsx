@@ -1,12 +1,15 @@
-import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
+import { BrowserRouter, HashRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { Porte } from './auth/Porte';
 import { Invitation } from './auth/Invitation';
 import { Coquille } from './Coquille';
-import { Resultats } from './pages/Resultats';
+import { Accueil } from './pages/Accueil';
+import { Outils } from './pages/Outils';
 import { Creations } from './pages/Creations';
 import { Suivi } from './pages/Suivi';
+import { Createurs } from './pages/Createurs';
 import { Rapport } from './pages/Rapport';
 import { Reglages } from './pages/Reglages';
+import { NouveauMotDePasse } from './auth/NouveauMotDePasse';
 
 /**
  * L'espace client.
@@ -17,20 +20,26 @@ import { Reglages } from './pages/Reglages';
  * marque voit ensuite est décidé par les politiques de la base, pas
  * par le routeur.
  */
+/* La maquette (`--mode maquette`) route par le hash : servie en fichiers statiques, elle s'ouvre depuis n'importe quelle adresse. */
+const Routeur = import.meta.env.MODE === 'maquette' ? HashRouter : BrowserRouter;
+
 export function App() {
   return (
-    <BrowserRouter>
+    <Routeur>
       <Routes>
         {/* L'invitation vit hors de la porte : la personne n'a pas
             encore de compte, c'est ce lien qui vient le créer. */}
-        <Route path="/invitation/:jeton" element={<Invitation onEntre={() => window.location.assign('/')} />} />
+        <Route path="/nouveau-mot-de-passe" element={<NouveauMotDePasse />} />
+        <Route path="/invitation/:jeton" element={<Invitation onEntre={() => window.location.assign(import.meta.env.MODE === 'maquette' ? '#/' : '/')} />} />
         <Route path="*" element={<Porte><Routes>
         {/* Le rapport imprimable sort de la coquille : une page seule,
             sans barre latérale, faite pour le PDF. */}
         <Route path="/rapports/:mois" element={<Rapport />} />
         <Route element={<Coquille />}>
-          <Route index element={<Resultats />} />
+          <Route index element={<Accueil />} />
+          <Route path="outils" element={<Outils />} />
           <Route path="creations" element={<Creations />} />
+          <Route path="createurs" element={<Createurs />} />
           <Route path="suivi" element={<Suivi />} />
           <Route path="reglages" element={<Reglages />} />
           {/* Les anciennes adresses mènent là où leur contenu a été
@@ -44,6 +53,6 @@ export function App() {
         <Route path="*" element={<Navigate to="/" replace />} />
         </Routes></Porte>} />
       </Routes>
-    </BrowserRouter>
+    </Routeur>
   );
 }

@@ -6,9 +6,10 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
+    "build:maquette": "vite build --mode maquette",
     "preview": "vite preview",
     "typecheck": "tsc -b --noEmit",
-    "test": "esbuild scripts/test-mesures.ts --bundle --packages=external --jsx=automatic --platform=node --format=esm --log-level=warning --outfile=node_modules/.cache/test-mesures.mjs && node node_modules/.cache/test-mesures.mjs"
+    "test": "esbuild scripts/test-mesures.ts --bundle --packages=external --jsx=automatic --platform=node --format=esm --log-level=warning --outfile=node_modules/.cache/test-mesures.mjs && node node_modules/.cache/test-mesures.mjs && esbuild scripts/test-catalogue.ts --bundle --packages=external --platform=node --format=esm --log-level=warning --outfile=node_modules/.cache/test-catalogue.mjs && node node_modules/.cache/test-catalogue.mjs"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.115.0",
@@ -20,6 +21,7 @@
     "tailwind-merge": "^3.6.0"
   },
   "devDependencies": {
+    "@types/node": "^22.20.7",
     "@types/react": "^18.3.5",
     "@types/react-dom": "^18.3.0",
     "@vitejs/plugin-react": "^4.3.1",
