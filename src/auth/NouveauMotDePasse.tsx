@@ -1,3 +1,4 @@
+import { Logo } from '../ui/qg';
 import { FormEvent, useEffect, useState } from 'react';
 import { Loader2 } from 'lucide-react';
 import { Surligne } from '../ui/marque';
@@ -61,7 +62,7 @@ export function NouveauMotDePasse() {
   return (
     <div className="min-h-screen bg-cream grid place-items-center px-5 py-10">
       <div className="w-full max-w-[400px]">
-        <img src="/logo.webp" alt="Pulse Media" className="h-[34px] w-auto mb-10" />
+        <Logo className="h-[22px] w-auto self-start mb-10" />
 
         {pret === null && (
           <p className="flex items-center gap-2 text-md text-ink-muted">

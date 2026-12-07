@@ -1,3 +1,4 @@
+import { Logo } from '../ui/qg';
 import { FormEvent, useState } from 'react';
 import { Eye, EyeOff, Loader2 } from 'lucide-react';
 import { Surligne } from '../ui/marque';
@@ -47,7 +48,7 @@ export function Connexion({ onEntre }: { onEntre: () => void }) {
   return (
     <div className="min-h-screen bg-cream grid place-items-center px-5 py-10">
       <div className="w-full max-w-[400px]">
-        <img src="/logo.webp" alt="Pulse Media" className="h-[34px] w-auto mb-10" />
+        <Logo className="h-[22px] w-auto self-start mb-10" />
 
         <h1 className="text-3xl font-bold tracking-[-0.03em] text-balance">
           {mode === 'connexion' ? (
