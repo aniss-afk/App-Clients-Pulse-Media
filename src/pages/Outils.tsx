@@ -1,30 +1,35 @@
+import { useReleve } from '../services/useReleve';
 import { FormEvent, useEffect, useState } from 'react';
 import { Check, Loader2 } from 'lucide-react';
 import { OUTILS, Outil, OutilMarque, lienShopifySur, lireOutils, renseignerOutil } from '../services/vue';
 import { Bloc, CHAMP, Etiquette, Titre, Vide } from '../ui/qg';
 import { cn } from '../lib';
 
-/**
- * Vos outils : ceux que l'agence a demandés à l'invitation, et eux
- * seuls. Pour chacun, la marque donne l'identifiant du compte (jamais
- * un mot de passe ni une clé) ; l'agence relie ensuite le compte depuis
- * le QG et l'outil passe à « relié ». « Plus tard » ne bloque rien.
- */
-export function Outils() {
-  const [outils, setOutils] = useState<OutilMarque[] | null>(null);
-  const [erreur, setErreur] = useState<string | null>(null);
-  const relire = () => lireOutils().then(setOutils).catch((e) => setErreur((e as Error).message));
-  useEffect(() => { void relire(); }, []);
+import { autoriser, lireRetour, retirerRetour } from '../services/regies';
+import { ChoixRegie } from './ChoixRegie';
 
+export function Outils() {
+  const { valeur: outils, erreur, relire } = useReleve(lireOutils);
+
+  const [retour,afficher]=useState(lireRetour);
+  useEffect(retirerRetour,[]);
+  const fermer=(message?:string)=>{
+    sessionStorage.removeItem('pulse-regie-en-cours');
+    afficher(message??null);
+    void relire();
+  };
   return (
     <>
       <Titre titre="Vos outils" />
-      <Bloc titre="À relier">
+      {typeof retour==='string' && <p role="alert" className="text-sm text-red-ink">{retour}</p>}
+      {retour && typeof retour==='object'
+        ? <ChoixRegie choix={retour} fermer={fermer}/>
+        : <Bloc titre="Comptes et accès">
         {erreur && <p role="alert" className="text-sm text-red-ink">{erreur}</p>}
-        {outils === null ? <Vide>Chargement</Vide> : outils.length === 0 ? <Vide>Aucun outil demandé pour le moment</Vide> : (
+        {outils === null ? <Vide>{erreur ? 'Lecture interrompue' : 'Chargement'}</Vide> : outils.length === 0 ? <Vide>Aucun outil demandé pour le moment</Vide> : (
           <ListeOutils outils={outils} onChange={relire} />
         )}
-      </Bloc>
+      </Bloc>}
     </>
   );
 }
@@ -68,14 +73,23 @@ function LigneOutil({ o, ouvert, onOuvrir, onFait }: { o: OutilMarque; ouvert: b
 
   /* Shopify : la marque installe l'app préparée pour sa boutique ; sans lien, l'agence s'en occupe. */
   const lienShopify = o.outil === 'shopify' ? lienShopifySur(o.lien) : null;
+  const direct = (o.outil==='meta'||o.outil==='google') && import.meta.env.MODE!=='maquette' && o.etat!=='relie';
+  async function connecter(){
+    if(enCours || (o.outil!=='meta'&&o.outil!=='google'))return;
+    setEnCours(true); setFaute(null);
+    try { await autoriser(o.outil); }
+    catch (e) {setFaute((e as Error).message);setEnCours(false);}
+  }
   const etat = o.etat === 'relie'
     ? <span title="Relié" aria-label={`${def.nom} relié`} className="grid h-[34px] w-[34px] place-items-center rounded-pill bg-inset"><Check className="h-4 w-4" strokeWidth={2.4} aria-hidden /></span>
+    : direct
+      ? <button type="button" className="rounded-pill bg-ink px-3.5 py-2 text-sm text-paper disabled:opacity-60" onClick={()=>void connecter()} disabled={enCours}>{enCours?'Patientez…':o.reconnecter?'Reconnecter':'Connecter'}</button>
     : o.etat === 'envoye'
       ? <Etiquette ton="gris">Envoyé à l’agence</Etiquette>
       : o.outil === 'shopify'
         ? (lienShopify
           ? <a href={lienShopify} target="_blank" rel="noopener noreferrer" className="rounded-pill bg-ink px-3.5 py-1.5 text-sm text-paper">Relier ma boutique</a>
-          : <Etiquette ton="gris">On s’en occupe</Etiquette>)
+          : null)
       : <button type="button" onClick={onOuvrir} className={cn('rounded-pill border px-3.5 py-1.5 text-sm', ouvert ? 'border-ink bg-ink text-paper' : 'border-line bg-paper')}>{def.champ ? 'Relier' : 'C’est fait'}</button>;
 
   return (
@@ -84,14 +98,21 @@ function LigneOutil({ o, ouvert, onOuvrir, onFait }: { o: OutilMarque; ouvert: b
         <span className="grid h-9 w-9 flex-none place-items-center rounded-[10px] bg-ink text-[13px] font-bold text-paper">{def.lettre}</span>
         <span className="min-w-0 flex-1">
           <span className="block font-medium">{def.nom}</span>
-          <span className="block text-sm text-ink-faint">{o.outil === 'shopify' && o.etat !== 'relie' && !lienShopify ? 'Nous préparons le lien d’installation de votre boutique' : o.etat === 'envoye' && o.identifiant ? o.identifiant : def.detail}</span>
+          <span className="block break-words text-sm text-ink-muted">{o.outil === 'shopify' && o.etat !== 'relie' && !lienShopify ? 'Lien d’installation en préparation' : o.etat === 'envoye' && o.identifiant ? o.identifiant : def.detail}</span>
         </span>
         <span className="flex flex-none items-center gap-2">
-          {o.etat === 'plus_tard' && !ouvert && <Etiquette ton="orange">Plus tard</Etiquette>}
           {etat}
         </span>
       </div>
-      {ouvert && (
+      {o.etat==='relie' && (o.outil==='meta'||o.outil==='google') && o.identifiant &&
+        <p className="ml-12 mt-1 break-words text-sm text-ink-muted">{o.identifiant} · {o.derniere_sync
+          ? 'Dernier relevé le '+new Date(o.derniere_sync).toLocaleString('fr-FR',{dateStyle:'short',timeStyle:'short'})
+          : 'Premier relevé en attente'}</p>}
+      {direct&&!ouvert && <div className="ml-12 mt-1 text-sm text-ink-muted">
+        {o.etat==='envoye' ? 'Identifiant envoyé à l’agence' : <button disabled={enCours} type="button" className="underline underline-offset-2" onClick={onOuvrir}>Ou transmettre un identifiant à l’agence</button>}
+        {faute&&<p role="alert" className="text-red-ink">{faute}</p>}
+      </div>}
+      {ouvert && o.etat!=='relie' && (
         <form onSubmit={envoyer} className="mt-3 flex flex-wrap items-center gap-2 pl-12">
           {def.champ ? (
             <label className="min-w-[220px] flex-1">
@@ -101,6 +122,7 @@ function LigneOutil({ o, ouvert, onOuvrir, onFait }: { o: OutilMarque; ouvert: b
           ) : (
             <span className="flex-1 text-sm text-ink-muted">{def.detail}</span>
           )}
+          {direct&&<button type="button" className="text-sm underline" onClick={onOuvrir}>Annuler</button>}
           <button type="button" onClick={() => void plusTard()} disabled={enCours} className="text-sm text-ink-muted underline underline-offset-2">Plus tard</button>
           <button type="submit" disabled={enCours} className="inline-flex items-center gap-2 rounded-pill bg-ink px-4 py-2 text-sm text-paper disabled:opacity-60">
             {enCours && <Loader2 className="h-4 w-4 animate-spin" aria-hidden />}Envoyer

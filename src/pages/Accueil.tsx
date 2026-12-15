@@ -1,9 +1,10 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useReleve } from '../services/useReleve';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useDonnees } from '../donnees';
 import { useMoi } from '../auth/Porte';
 import { cn, compact, euro, nombre } from '../lib';
-import { NOM_CANAL_VUE, OUTILS, OutilMarque, VueEnsemble, lireOutils, lireVueEnsemble } from '../services/vue';
+import { NOM_CANAL_VUE, OUTILS, VueEnsemble, lireOutils, lireVueEnsemble } from '../services/vue';
 import { Alerte, BandeauAlertes, Bloc, Chiffres, Ecart, Etiquette, Ligne, Lignes, Rangee, Titre, Vide, ecartPct } from '../ui/qg';
 import { VignetteCrea } from '../ui/VignetteCrea';
 
@@ -40,24 +41,15 @@ export function Accueil({ performances = false }: { performances?: boolean }) {
     suivant.set('periode',id);
     return suivant;
   },{replace:true});
-  const [vue, setVue] = useState<VueEnsemble | null>(null);
-  const [erreur, setErreur] = useState<string | null>(null);
-  const [outils, setOutils] = useState<OutilMarque[]>([]);
+  const lecture = useCallback(() => lirePeriode(periode), [periode]);
+  const { valeur: vue, erreur } = useReleve(lecture);
+  const { valeur: outils, erreur: erreurOutils } = useReleve(lireOutils);
   const [alerte, setAlerte] = useState(0);
-
-  useEffect(() => {
-    let vivant = true;
-    setErreur(null);
-    setVue(null);
-    lirePeriode(periode).then((v) => vivant && setVue(v)).catch((e) => vivant && setErreur((e as Error).message));
-    return () => { vivant = false; };
-  }, [periode]);
-  useEffect(() => { lireOutils().then(setOutils).catch(() => setOutils([])); }, []);
 
   const briefsAValider = briefs.filter((b) => b.statut === 'a_valider');
   const videosAValider = creations.filter((c) => c.statut === 'a_valider');
   const profilsATrancher = profils.filter((p) => p.etape === 'chez_client' && p.choix === null);
-  const outilsARelier = outils.filter((o) => o.etat === 'a_faire' || o.etat === 'plus_tard');
+  const outilsARelier = (outils ?? []).filter((o) => o.etat === 'a_faire' || o.etat === 'plus_tard');
 
   const alertes: Alerte[] = [
     ...(vue?.stock_faible ?? []).map((s) => ({
@@ -102,8 +94,8 @@ export function Accueil({ performances = false }: { performances?: boolean }) {
                 <thead className="text-ink-muted"><tr><th className="py-2 text-left">Canal</th><th>Publicité</th><th>Ventes boutique</th><th>Ventes déclarées</th><th>ROAS boutique</th></tr></thead>
                 <tbody>{vue.canaux.map(c=><tr key={c.canal} className="border-t border-line">
                   <th scope="row" className="py-3 text-left font-medium">{NOM_CANAL_VUE[c.canal]??c.canal}</th>
-                  <td>{c.depense==null?'—':euro(c.depense)}</td><td>{euro(c.ca)}</td>
-                  <td>{c.declare==null?'—':euro(c.declare)}</td><td>{c.depense && c.depense>0?(c.ca/c.depense).toFixed(2).replace('.',','):'—'}</td>
+                  <td>{c.depense==null?'—':euro(c.depense)}</td><td>{vue.periode.jours_ca > 0 ? euro(c.ca) : '—'}</td>
+                  <td>{c.declare==null?'—':euro(c.declare)}</td><td>{vue.periode.jours_ca > 0 && c.depense && c.depense>0?(c.ca/c.depense).toFixed(2).replace('.',','):'—'}</td>
                 </tr>)}</tbody>
               </table>
             </div>}
@@ -116,8 +108,9 @@ export function Accueil({ performances = false }: { performances?: boolean }) {
       <Rangee sens="gauche">
         <Canaux vue={vue} />
         <Bloc titre="On vous attend" className="order-first lg:order-none">
+          {erreurOutils && <p role="alert">Impossible d’actualiser les outils.</p>}
           {briefsAValider.length + videosAValider.length + profilsATrancher.length + outilsARelier.length === 0 ? (
-            <Vide>Rien à valider pour le moment</Vide>
+            <Vide>{erreurOutils ? "Vérifiez vos outils" : outils ? "Rien à valider pour le moment" : "Chargement…"}</Vide>
           ) : (
             <Lignes>
               {briefsAValider.map((b) => (
@@ -181,6 +174,7 @@ function Canaux({ vue }: { vue: VueEnsemble | null }) {
   const [contact, setContact] = useState<'dernier' | 'premier'>('dernier');
   const pc = vue?.premier_contact;
   const premierLisible = !!pc && pc.nouveaux > 0 && pc.vus / pc.nouveaux >= 0.5;
+  const boutique = (vue?.periode.jours_ca ?? 0) > 0;
   const canaux = vue?.canaux ?? [];
   const max = Math.max(1, ...canaux.map((c) => Math.max(c.ca, c.declare ?? 0)));
   const declareTotal = canaux.reduce((s, c) => s + (c.declare ?? 0), 0);
@@ -196,7 +190,7 @@ function Canaux({ vue }: { vue: VueEnsemble | null }) {
         </span>
       ) : undefined
     }>
-      {contact === 'premier' && pc ? (
+      {contact === 'premier' && premierLisible && pc ? (
         <>
           <p className="text-xs text-ink-faint">Part des nouveaux clients selon le canal qui leur a fait connaître la marque</p>
           <div>
@@ -215,7 +209,7 @@ function Canaux({ vue }: { vue: VueEnsemble | null }) {
       ) : (
         <>
           <div className="flex flex-wrap gap-4 text-xs text-ink-faint">
-            <span><i className="mr-1.5 inline-block h-1.5 w-3.5 rounded-pill bg-red align-middle" />Confirmé par votre boutique</span>
+            {boutique ? <span><i className="mr-1.5 inline-block h-1.5 w-3.5 rounded-pill bg-red align-middle" />Confirmé par votre boutique</span> : <span>Ventes boutique indisponibles pour cette période</span>}
             <span><i className="mr-1.5 inline-block h-[3px] w-3.5 rounded-pill bg-line-strong align-middle" />Ce que la régie déclare</span>
           </div>
           <div>
@@ -223,17 +217,17 @@ function Canaux({ vue }: { vue: VueEnsemble | null }) {
               <div key={c.canal} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3.5 gap-y-1.5 py-1.5 sm:grid-cols-[150px_minmax(0,1fr)_auto]">
                 <span className="font-medium">{NOM_CANAL_VUE[c.canal] ?? c.canal}</span>
                 <span className="col-span-2 row-start-2 grid gap-1 sm:col-span-1 sm:row-start-auto">
-                  <span className="block h-2.5 rounded-pill bg-red" style={{ width: `${(c.ca / max) * 100}%` }} />
+                  {boutique && <span className="block h-2.5 rounded-pill bg-red" style={{ width: `${(c.ca / max) * 100}%` }} />}
                   {c.declare !== null && <span className="block h-1 rounded-pill bg-line-strong" style={{ width: `${(c.declare / max) * 100}%` }} />}
                 </span>
                 <span className="whitespace-nowrap text-right tabular-nums">
-                  <b>{euro(Math.round(c.ca))}</b>
+                  <b>{boutique ? euro(Math.round(c.ca)) : '—'}</b>
                   {c.declare !== null && <span className="block text-xs text-ink-faint">la régie déclare {euro(Math.round(c.declare))}</span>}
                 </span>
               </div>
             ))}
           </div>
-          {declareTotal > 0 && (
+          {boutique && declareTotal > 0 && (
             <p className="border-t border-line pt-2.5 text-xs text-ink-faint">
               Ensemble, les régies déclarent {euro(Math.round(declareTotal))} ; votre boutique en relie {euro(Math.round(relieTotal))} à la pub.
             </p>
