@@ -45,7 +45,7 @@ export function App() {
           {/* Les anciennes adresses mènent là où leur contenu a été
               repris : un lien envoyé par email ne doit pas tomber sur
               une page morte. */}
-          <Route path="performance" element={<Navigate to="/" replace />} />
+          <Route path="performance" element={<Accueil performances />} />
           <Route path="rapports" element={<Navigate to="/" replace />} />
           <Route path="journal" element={<Navigate to="/suivi" replace />} />
           <Route path="roadmap" element={<Navigate to="/suivi" replace />} />

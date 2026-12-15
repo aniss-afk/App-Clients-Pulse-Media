@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { NavLink, Outlet } from 'react-router-dom';
-import { Clapperboard, LayoutGrid, LogOut, Plug, Route, Users } from 'lucide-react';
+import { BarChart3, Settings2, Clapperboard, LayoutGrid, LogOut, Plug, Route, Users } from 'lucide-react';
 import { DonneesProvider, useDonnees } from './donnees';
 import { deconnecter } from './auth/supabase';
 import { useMoi } from './auth/Porte';
@@ -34,6 +34,7 @@ function Menu() {
   const nom = moi?.marque ?? 'Mon espace';
   const pages = [
     { vers: '/', nom: 'Vue d’ensemble', Icone: LayoutGrid, n: 0, fin: true },
+    { vers: '/performance', nom: 'Performances', Icone: BarChart3, n: 0 },
     { vers: '/creations', nom: 'Créations', Icone: Clapperboard, n: aValider },
     { vers: '/createurs', nom: 'Créateurs', Icone: Users, n: aTrancher },
     { vers: '/suivi', nom: 'Suivi', Icone: Route, n: 0 },
@@ -44,13 +45,13 @@ function Menu() {
       isActive ? 'bg-paper text-ink [&_svg]:text-red' : 'text-ink-muted hover:text-ink');
 
   return (
-    <aside className="flex flex-wrap items-center gap-1.5 rounded-card bg-inset p-2.5 md:sticky md:top-4 md:h-[calc(100svh-32px)] md:flex-col md:flex-nowrap md:items-stretch md:rounded-panel md:px-3 md:py-4">
+    <aside className="print:hidden flex min-w-0 flex-wrap items-center gap-1.5 rounded-card bg-inset p-2.5 md:sticky md:top-4 md:h-[calc(100svh-32px)] md:flex-col md:flex-nowrap md:items-stretch md:rounded-panel md:px-3 md:py-4">
       <div className="flex items-center gap-2 px-2.5 py-1 md:pb-3.5"><Logo /><Cloche className="md:ml-auto" /></div>
       <div className="ml-auto flex items-center gap-2.5 rounded-box border border-line bg-paper px-3 py-2 font-medium md:ml-0 md:mb-2.5">
         <span className="grid h-[26px] w-[26px] flex-none place-items-center rounded-lg bg-ink text-xs font-bold text-paper">{nom.slice(0, 2).toUpperCase()}</span>
         <span className="truncate">{nom}</span>
       </div>
-      <nav aria-label="Pages" className="flex w-full gap-1 overflow-x-auto md:flex-col md:overflow-visible">
+      <nav aria-label="Pages" className="flex w-full gap-1 overflow-x-auto md:min-h-0 md:flex-col md:overflow-y-auto">
         {pages.map((p) => (
           <NavLink key={p.vers} to={p.vers} end={p.fin} className={lien}>
             <p.Icone className="h-[18px] w-[18px] flex-none" strokeWidth={1.7} aria-hidden />
@@ -58,6 +59,7 @@ function Menu() {
             <Pastille n={p.n} />
           </NavLink>
         ))}
+        <NavLink to="/reglages" className={({isActive})=>cn(lien({isActive}), 'md:hidden')}><Settings2 className="h-4 w-4" aria-hidden/>Réglages</NavLink>
       </nav>
       <div className="mt-auto hidden items-center gap-1 border-t border-line-strong px-1 pt-3.5 md:flex">
         <NavLink to="/reglages" className={({ isActive }) => cn('flex min-w-0 flex-1 items-center gap-2.5 rounded-box px-1.5 py-1.5 text-sm', isActive && 'bg-paper')}>
@@ -80,7 +82,7 @@ function Menu() {
 export function Coquille() {
   return (
     <DonneesProvider>
-      <div className="grid min-h-screen grid-cols-[minmax(0,1fr)] content-start gap-4 bg-paper p-4 text-ink md:grid-cols-[232px_minmax(0,1fr)]">
+      <div className="grid min-h-screen grid-cols-[minmax(0,1fr)] content-start gap-3 bg-paper p-2 sm:gap-4 sm:p-4 text-ink md:grid-cols-[232px_minmax(0,1fr)]">
         <Menu />
         <main className="flex min-w-0 flex-col gap-4 rounded-panel bg-inset p-4 sm:p-6 lg:p-7">
           <Outlet />

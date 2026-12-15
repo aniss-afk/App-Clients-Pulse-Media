@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { useDonnees } from '../donnees';
 import { useMoi } from '../auth/Porte';
 import { cn, compact, euro, nombre } from '../lib';
@@ -15,19 +15,31 @@ import { VignetteCrea } from '../ui/VignetteCrea';
  * ou par créa) reste au QG.
  */
 
-type Periode = '7' | '28' | 'mois';
+type Periode = '7' | '28' | '30' | '90' | 'mois';
 const PERIODES: { id: Periode; nom: string }[] = [
-  { id: '7', nom: '7 derniers jours' }, { id: '28', nom: '28 derniers jours' }, { id: 'mois', nom: 'Ce mois-ci' },
+  { id: '7', nom: '7 derniers jours' }, { id: '28', nom: '28 derniers jours' }, { id: '30', nom: '30 derniers jours' }, { id: '90', nom: '90 derniers jours' }, { id: 'mois', nom: 'Mois du dernier relevé' },
 ];
-const joursDe = (p: Periode) => (p === 'mois' ? Math.max(1, new Date().getUTCDate() - 1) : Number(p));
+async function lirePeriode(p: Periode) {
+  if (p !== 'mois') return lireVueEnsemble(Number(p));
+  // La dernière journée commune à la boutique et aux régies peut précéder hier.
+  const dernier = await lireVueEnsemble(1);
+  const jours = Number(dernier.fenetre.fin.slice(8, 10));
+  return jours > 1 ? lireVueEnsemble(jours) : dernier;
+}
 const date = (iso: string, mois: 'short' | 'long' = 'short') =>
   new Date(`${iso}T00:00:00Z`).toLocaleDateString('fr-FR', { timeZone: 'UTC', day: 'numeric', month: mois });
 const nomMois = (m: string) => new Date(`${m}-01T00:00:00Z`).toLocaleDateString('fr-FR', { timeZone: 'UTC', month: 'long' });
 
-export function Accueil() {
+export function Accueil({ performances = false }: { performances?: boolean }) {
   const moi = useMoi();
   const { briefs, creations, profils } = useDonnees();
-  const [periode, setPeriode] = useState<Periode>('28');
+  const [params, setParams] = useSearchParams();
+  const periode = PERIODES.find(p=>p.id===params.get('periode'))?.id ?? '28';
+  const setPeriode = (id:Periode) => setParams(p=>{
+    const suivant = new URLSearchParams(p);
+    suivant.set('periode',id);
+    return suivant;
+  },{replace:true});
   const [vue, setVue] = useState<VueEnsemble | null>(null);
   const [erreur, setErreur] = useState<string | null>(null);
   const [outils, setOutils] = useState<OutilMarque[]>([]);
@@ -36,7 +48,8 @@ export function Accueil() {
   useEffect(() => {
     let vivant = true;
     setErreur(null);
-    lireVueEnsemble(joursDe(periode)).then((v) => vivant && setVue(v)).catch((e) => vivant && setErreur((e as Error).message));
+    setVue(null);
+    lirePeriode(periode).then((v) => vivant && setVue(v)).catch((e) => vivant && setErreur((e as Error).message));
     return () => { vivant = false; };
   }, [periode]);
   useEffect(() => { lireOutils().then(setOutils).catch(() => setOutils([])); }, []);
@@ -59,7 +72,7 @@ export function Accueil() {
   return (
     <>
       <Titre
-        titre={prenom ? `Bonjour ${prenom}` : 'Vue d’ensemble'}
+        titre={performances ? 'Performances' : prenom ? `Bonjour ${prenom}` : 'Vue d’ensemble'}
         sous={vue ? `${date(vue.fenetre.debut)} au ${date(vue.fenetre.fin)} · comparé à la période d’avant` : undefined}
         action={
           <label>
@@ -70,11 +83,36 @@ export function Accueil() {
           </label>
         }
       />
-      <BandeauAlertes alertes={alertes} index={alerte} onIndex={setAlerte} />
+      {!performances && <BandeauAlertes alertes={alertes} index={alerte} onIndex={setAlerte} />}
       {erreur && <p role="alert" className="rounded-box bg-red-pale px-4 py-2.5 text-sm text-red-ink">Les chiffres n’ont pas pu être lus : {erreur}</p>}
 
       <ChiffresCles vue={vue} />
 
+      {performances ? <>
+        {vue && <div className="flex flex-wrap items-center justify-between gap-2 print:hidden">
+          <button type="button" className="rounded-pill bg-ink px-4 py-2 text-sm text-paper" onClick={()=>window.print()}>Imprimer cette période</button>
+          <Link className="rounded-pill border border-line bg-paper px-4 py-2 text-sm" to={`/rapports/${vue.fenetre.fin.slice(0,7)}`}>Rapport mensuel</Link>
+        </div>}
+        <Rangee sens="gauche"><Courbe vue={vue} /><Objectif vue={vue} /></Rangee>
+        <Canaux vue={vue}/>
+        <Bloc titre="Dépenses et ventes par canal">
+          {!vue?.canaux.length ? <Vide>{erreur?'Lecture interrompue':vue?'Pas encore relevé':'Chargement…'}</Vide> :
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[510px] text-right text-sm tabular-nums">
+                <thead className="text-ink-muted"><tr><th className="py-2 text-left">Canal</th><th>Publicité</th><th>Ventes boutique</th><th>Ventes déclarées</th><th>ROAS boutique</th></tr></thead>
+                <tbody>{vue.canaux.map(c=><tr key={c.canal} className="border-t border-line">
+                  <th scope="row" className="py-3 text-left font-medium">{NOM_CANAL_VUE[c.canal]??c.canal}</th>
+                  <td>{c.depense==null?'—':euro(c.depense)}</td><td>{euro(c.ca)}</td>
+                  <td>{c.declare==null?'—':euro(c.declare)}</td><td>{c.depense && c.depense>0?(c.ca/c.depense).toFixed(2).replace('.',','):'—'}</td>
+                </tr>)}</tbody>
+              </table>
+            </div>}
+        </Bloc>
+      </> : <>
+        <div className="flex flex-wrap justify-end gap-3 text-sm">
+          {outilsARelier.length>0&&<Link to="/outils" className="rounded-pill bg-paper px-4 py-2">Outils à relier · {outilsARelier.length}</Link>}
+          <Link to={`/performance?periode=${periode}`} className="rounded-pill bg-ink px-4 py-2 text-paper">Voir les performances</Link>
+        </div>
       <Rangee sens="gauche">
         <Canaux vue={vue} />
         <Bloc titre="On vous attend" className="order-first lg:order-none">
@@ -110,6 +148,7 @@ export function Accueil() {
       <Bloc titre="Vos créas qui vendent" action={<Link to="/creations" className="rounded-pill border border-line px-3.5 py-1.5 text-sm">Toutes les créations</Link>}>
         <CreasQuiVendent />
       </Bloc>
+      </>}
     </>
   );
 }
@@ -124,10 +163,14 @@ function ChiffresCles({ vue }: { vue: VueEnsemble | null }) {
     <Chiffres items={[
       { libelle: 'Ventes de la boutique', valeur: p?.ca != null ? euro(Math.round(p.ca)) : '—',
         sous: p?.commandes != null ? `${nombre(p.commandes)} commandes` : 'Pas encore relevé', ecart: ecartPct(p?.ca ?? null, a?.ca ?? null) },
+      { libelle: 'Dépenses publicitaires', valeur: p?.depense == null ? '—' : euro(Math.round(p.depense)), ecart:ecartPct(p?.depense??null,a?.depense??null) },
+      { libelle: 'Commandes', valeur:p?.commandes==null?'—':nombre(p.commandes), ecart:ecartPct(p?.commandes??null,a?.commandes??null) },
+      { libelle: 'Panier moyen', valeur:p?.commandes && p.ca!=null?euro(p.ca/p.commandes):'—',
+        ecart:ecartPct(p?.commandes && p.ca!=null?p.ca/p.commandes:null,a?.commandes && a.ca!=null?a.ca/a.commandes:null) },
       { libelle: 'Nouveaux clients', valeur: p?.nouveaux_clients != null ? nombre(p.nouveaux_clients) : '—',
         sous: cout !== null ? `${euro(Math.round(cout))} de pub chacun` : undefined, ecart: ecartPct(p?.nouveaux_clients ?? null, a?.nouveaux_clients ?? null) },
       { libelle: 'Retour sur la pub', valeur: retour(p) !== null ? retour(p)!.toFixed(2).replace('.', ',') : '—',
-        sous: p?.depense ? `pour ${euro(Math.round(p.depense))} de pub` : 'Pas de pub sur la période', ecart: ecartPct(retour(p), retour(a)) },
+        sous: p?.depense ? `pour ${euro(Math.round(p.depense))} de pub` : p?.depense===0?'Pas de pub sur la période':'Pas encore relevé', ecart: ecartPct(retour(p), retour(a)) },
     ]} />
   );
 }
@@ -266,8 +309,10 @@ function Courbe({ vue }: { vue: VueEnsemble | null }) {
         <span><i className="mr-1.5 inline-block h-[3px] w-3.5 rounded-pill bg-ink align-middle" />Ventes de la boutique</span>
         <span><i className="mr-1.5 inline-block w-3.5 border-t-2 border-dashed border-ink-faint align-middle" />Période d’avant</span>
       </div>
-      <div ref={boite} className="relative h-[250px]">
-        {serie.length === 0 ? <Vide>Pas encore relevé</Vide> : (
+      <div ref={boite} className={serie.some((x) => x.ca || x.ca_avant) ? 'relative h-[250px]' : 'relative'}>
+        {/* Une marque neuve : la série a ses jours mais aucun chiffre ; une boutique sans vente : que des zéros. */}
+        {serie.length === 0 || serie.every((x) => x.ca === null && x.ca_avant === null) ? <Vide>Pas encore relevé</Vide>
+          : serie.every((x) => !x.ca && !x.ca_avant) ? <Vide>Rien sur la période</Vide> : (
           <svg className="absolute inset-0 h-full w-full" role="img" aria-label="Ventes par jour">
             {[0, dessin.haut / 2, dessin.haut].map((v) => (
               <g key={v}>

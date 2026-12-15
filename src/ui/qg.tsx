@@ -59,12 +59,13 @@ export interface Chiffre { libelle: string; valeur: string; sous?: string; ecart
 
 export function Chiffres({ items }: { items: Chiffre[] }) {
   return (
-    <div role="region" aria-label="Chiffres clés" className="grid grid-cols-2 gap-y-4 rounded-card bg-paper py-[18px] sm:grid-cols-3">
-      {items.map((c, i) => (
-        <div key={c.libelle} className={cn('min-w-0 px-5 sm:border-l sm:border-line sm:first:border-l-0', i === 0 && 'col-span-2 sm:col-span-1', i === 2 && 'border-l border-line')}>
+    <div data-kpis="" role="region" aria-label="Chiffres clés" tabIndex={0}
+      className="grid min-w-0 max-w-full snap-x grid-flow-col auto-cols-[minmax(min(88%,202px),1fr)] gap-2.5 overflow-x-auto overscroll-x-contain pb-1 print:grid-flow-row print:grid-cols-3 print:overflow-visible">
+      {items.map((c) => (
+        <div key={c.libelle} className="min-w-0 snap-start rounded-card bg-paper px-4 py-3.5 last:snap-end">
           <p className="text-sm text-ink-faint">{c.libelle}</p>
           <div className="flex flex-wrap items-center gap-x-2.5">
-            <span className="whitespace-nowrap text-[clamp(26px,2.6vw,32px)] font-bold leading-tight tracking-[-0.02em] tabular-nums">{c.valeur}</span>
+            <span className="break-words text-[clamp(22px,1.9vw,28px)] font-bold leading-tight tracking-[-0.02em] tabular-nums">{c.valeur}</span>
             <Ecart valeur={c.ecart ?? null} inverse={c.inverse} />
           </div>
           {c.sous && <p className="text-sm text-ink-muted tabular-nums">{c.sous}</p>}
