@@ -9,11 +9,11 @@ const echec = 'Connexion interrompue. Relancez-la depuis vos outils.';
 const refus = 'Autorisation refusée. Aucun compte n’a été ajouté.';
 const vide = 'Aucun compte annonceur actif en euros accessible. Vérifiez vos droits auprès de la régie.';
 const nonce = /^[0-9a-f]{64}$/;
-type Reponse = { url?:string; empreinte?:string; erreur?:string; comptes?:Compte[]; relie?:boolean; synchronise?:boolean };
+type Reponse = { url?:string; empreinte?:string; erreur?:string; comptes?:Compte[]; relie?:boolean; synchronise?:boolean; detail?:'termine'|'en_cours'|'incomplet' };
 
-export async function appelerRegie(action:'depart'|'lister'|'valider'|'annuler', demande:Choix|{outil:Regie},compte?:string) {
+export async function appelerRegie(action:'actualiser'|'depart'|'lister'|'valider'|'annuler', demande:Choix|{outil:Regie},compte?:string) {
   const {data,error}=await supabase.functions.invoke<Reponse>('oauth-connexion/marque',{body:{action,...demande,compte}});
-  if(error||!data) throw new Error(echec);
+  if(error||!data) throw new Error(action==='actualiser'?'Actualisation non confirmée. Vérifiez le dernier relevé.':echec);
   if(data.erreur) throw new Error(data.erreur);
   return data;
 }

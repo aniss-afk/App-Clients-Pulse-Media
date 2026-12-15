@@ -5,7 +5,7 @@ import { OUTILS, Outil, OutilMarque, lienShopifySur, lireOutils, renseignerOutil
 import { Bloc, CHAMP, Etiquette, Titre, Vide } from '../ui/qg';
 import { cn } from '../lib';
 
-import { autoriser, lireRetour, retirerRetour } from '../services/regies';
+import { appelerRegie, autoriser, lireRetour, retirerRetour } from '../services/regies';
 import { ChoixRegie } from './ChoixRegie';
 
 export function Outils() {
@@ -51,6 +51,21 @@ function LigneOutil({ o, ouvert, onOuvrir, onFait }: { o: OutilMarque; ouvert: b
   const [valeur, setValeur] = useState(o.identifiant ?? '');
   const [enCours, setEnCours] = useState(false);
   const [faute, setFaute] = useState<string | null>(null);
+
+  const [bilan, setBilan] = useState('');
+  async function actualiserMeta() {
+    if (enCours || o.outil!=='meta' || !o.identifiant || o.etat!=='relie') return;
+    setEnCours(true);
+    setBilan('');
+    try {
+      const r=await appelerRegie('actualiser',{outil:'meta'},o.identifiant);
+      setBilan(!r.synchronise ? 'Relevé non confirmé. Vérifiez la connexion Meta.'
+        : r.detail==='termine' ? 'Relevé Meta actualisé sur 90 jours.'
+        : r.detail==='en_cours' ? 'Totaux actualisés. Import des publicités en cours.'
+        : 'Totaux actualisés. Détail des publicités à vérifier avec l’agence.');
+    } catch (e) { setBilan((e as Error).message); }
+    finally { setEnCours(false); onFait(); }
+  }
 
   const envoyer = async (e: FormEvent) => {
     e.preventDefault();
@@ -108,6 +123,12 @@ function LigneOutil({ o, ouvert, onOuvrir, onFait }: { o: OutilMarque; ouvert: b
         <p className="ml-12 mt-1 break-words text-sm text-ink-muted">{o.identifiant} · {o.derniere_sync
           ? 'Dernier relevé le '+new Date(o.derniere_sync).toLocaleString('fr-FR',{dateStyle:'short',timeStyle:'short'})
           : 'Premier relevé en attente'}</p>}
+      {o.etat==='relie' && o.outil==='meta' && o.identifiant && import.meta.env.MODE!=='maquette' &&
+        <div className="ml-12 mt-2 text-sm">
+          <button type="button" className="rounded-pill border border-line bg-paper px-3.5 py-2 disabled:opacity-60"
+            disabled={enCours} onClick={actualiserMeta}>{enCours?'Actualisation…':'Actualiser 90 jours'}</button>
+          <p role="status" className="mt-1 text-ink-muted empty:hidden">{bilan}</p>
+        </div>}
       {direct&&!ouvert && <div className="ml-12 mt-1 text-sm text-ink-muted">
         {o.etat==='envoye' ? 'Identifiant envoyé à l’agence' : <button disabled={enCours} type="button" className="underline underline-offset-2" onClick={onOuvrir}>Ou transmettre un identifiant à l’agence</button>}
         {faute&&<p role="alert" className="text-red-ink">{faute}</p>}
