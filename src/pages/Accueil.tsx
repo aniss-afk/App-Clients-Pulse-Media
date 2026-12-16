@@ -1,3 +1,4 @@
+import { VentesDuJour } from './VentesDuJour';
 import { useReleve } from '../services/useReleve';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
@@ -78,6 +79,7 @@ export function Accueil({ performances = false }: { performances?: boolean }) {
       {!performances && <BandeauAlertes alertes={alertes} index={alerte} onIndex={setAlerte} />}
       {erreur && <p role="alert" className="rounded-box bg-red-pale px-4 py-2.5 text-sm text-red-ink">Les chiffres n’ont pas pu être lus : {erreur}</p>}
 
+      {moi?.clientId && outils?.some(o => o.outil === 'shopify' && o.etat === 'relie') && <VentesDuJour key={moi.clientId} client={moi.clientId} />}
       <ChiffresCles vue={vue} />
 
       {performances ? <>
