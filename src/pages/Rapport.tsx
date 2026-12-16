@@ -67,6 +67,7 @@ function Corps() {
 
   /* Une lecture écrite à partir des chiffres, pas à côté : si le retour
      baisse, la phrase le dit. */
+  const chiffres = plateformes.length > 0 || actuel.couverture.joursCa > 0;
   const lecture: string[] = [];
   if (actuel.mer !== null) {
     const varMer = deltas.mer;
@@ -120,26 +121,27 @@ function Corps() {
           </p>
         </header>
 
-        <section className="pt-8">
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-px bg-line border border-line rounded-card overflow-hidden">
-            <Chiffre label="Dépense publicitaire" valeur={plateformes.length ? euro(actuel.depense) : '—'} delta={deltas.depense} sous={couvertureTexte(actuel, 'pub')} />
-            <Chiffre label="Chiffre d'affaires" valeur={actuel.couverture.joursCa ? euro(actuel.ca) : '—'} delta={deltas.ca} sous={couvertureTexte(actuel, 'ca') ?? `${nombre(actuel.commandes)} commandes`} />
-            <Chiffre
+        {!chiffres && !creations.length && <p className="pt-8 text-ink-muted">Votre rapport apparaîtra ici dès que les données du mois seront disponibles.</p>}
+        {chiffres && <section className="pt-8">
+          <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,170px),1fr))] gap-px bg-line border border-line rounded-card overflow-hidden">
+            {plateformes.length > 0 && <Chiffre label="Dépense publicitaire" valeur={plateformes.length ? euro(actuel.depense) : '—'} delta={deltas.depense} sous={couvertureTexte(actuel, 'pub')} />}
+            {actuel.couverture.joursCa > 0 && <Chiffre label="Chiffre d'affaires" valeur={actuel.couverture.joursCa ? euro(actuel.ca) : '—'} delta={deltas.ca} sous={couvertureTexte(actuel, 'ca') ?? `${nombre(actuel.commandes)} commandes`} />}
+            {actuel.mer !== null && <Chiffre
               label="Retour sur dépense"
               valeur={ratio(actuel.mer)}
               delta={deltas.mer}
               fort
-            />
-            <Chiffre
+            />}
+            {actuel.cpa !== null && <Chiffre
               label="Coût par nouveau client"
               valeur={actuel.cpa !== null ? euro(actuel.cpa) : '—'}
               sous={`${(actuel.nouveauxClients === null ? '—' : nombre(actuel.nouveauxClients))} nouveaux clients`}
-            />
+            />}
           </div>
           <div className="mt-6">
             <GraphiqueDepenseCa points={serie} hauteur={180} />
           </div>
-        </section>
+        </section>}
 
         {lecture.length > 0 && (
           <section className="pt-8">
@@ -152,11 +154,8 @@ function Corps() {
           </section>
         )}
 
-        <section className="pt-8">
+        {plateformes.length > 0 && <section className="pt-8">
           <Titre>Par canal</Titre>
-          {plateformes.length === 0 ? (
-            <p className="text-sm text-ink-faint">Aucune dépense reçue sur la période.</p>
-          ) : (
             <table className="w-full text-sm">
               <thead>
                 <tr className="text-left text-micro uppercase font-semibold text-ink-faint">
@@ -181,19 +180,15 @@ function Corps() {
                 ))}
               </tbody>
             </table>
-          )}
           <p className="mt-3 text-xs text-ink-faint leading-relaxed">
             Le retour déclaré est celui de chaque plateforme, qui compte les mêmes ventes que les
             autres. Le retour sur dépense en haut de page rapporte la dépense totale au chiffre
             d&apos;affaires réel de la boutique : c&apos;est celui à suivre.
           </p>
-        </section>
+        </section>}
 
-        <section className="pt-8">
+        {creations.length > 0 && <section className="pt-8">
           <Titre>Créations diffusées</Titre>
-          {creations.length === 0 ? (
-            <p className="text-sm text-ink-faint">Aucune vidéo mise en ligne sur le mois.</p>
-          ) : (
             <table className="w-full text-sm">
               <thead>
                 <tr className="text-left text-micro uppercase font-semibold text-ink-faint">
@@ -220,8 +215,7 @@ function Corps() {
                 </tr>
               </tbody>
             </table>
-          )}
-        </section>
+        </section>}
 
         <footer className="mt-12 pt-5 border-t border-line text-xs text-ink-faint flex justify-between">
           <span>Pulse Media · bypulsemedia.fr</span>

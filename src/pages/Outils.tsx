@@ -25,12 +25,11 @@ export function Outils() {
       {typeof retour==='string' && <p role="alert" className="text-sm text-red-ink">{retour}</p>}
       {retour && typeof retour==='object'
         ? <ChoixRegie choix={retour} fermer={fermer}/>
-        : <Bloc titre="Comptes et accès">
-        {erreur && <p role="alert" className="text-sm text-red-ink">{erreur}</p>}
-        {outils === null ? <Vide>{erreur ? 'Lecture interrompue' : 'Chargement'}</Vide> : outils.length === 0 ? <Vide>Aucun outil demandé pour le moment</Vide> : (
-          <ListeOutils outils={outils} onChange={relire} />
-        )}
-      </Bloc>}
+        : <>
+          {erreur && <p role="alert" className="text-sm text-red-ink">{erreur}</p>}
+          {outils?.length ? <Bloc titre="Comptes et accès"><ListeOutils outils={outils} onChange={relire} /></Bloc>
+            : !erreur && <Vide>{outils ? 'Les comptes à relier apparaîtront ici dès que votre équipe les aura sélectionnés.' : 'Chargement…'}</Vide>}
+        </>}
     </>
   );
 }

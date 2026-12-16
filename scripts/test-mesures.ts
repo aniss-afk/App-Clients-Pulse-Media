@@ -1,3 +1,5 @@
+import { blocsDisponibles } from '../src/services/blocs';
+import type { VueEnsemble } from '../src/services/vue';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { createElement } from 'react';
@@ -18,6 +20,27 @@ const caDe = (periode: Periode, montant = 100): CaJour[] => joursDePeriode(perio
 const pubDe = (periode: Periode, plateforme: Plateforme = 'meta', depense = 20): MetriqueJour[] => joursDePeriode(periode).map(date => ({date,plateforme,depense,impressions:100,clics:10,conversions:2,revenuAttribue:100}));
 let n=0;
 function test(titre: string, verifier: () => void) { verifier(); n++; console.log(`✓ ${titre}`); }
+
+const sansReleve = { jours_ca:0, ca:null, commandes:null, nouveaux_clients:null, depense:null };
+const vierge: VueEnsemble = {
+  fenetre:{...p,jours:10}, periode:sansReleve, avant:sansReleve, canaux:[], serie:[],
+  objectif:{ mois:'2026-11', ca_objectif:null, ca_mois:null, jour:1, jours_mois:30 },
+  premier_contact:{ nouveaux:0, vus:0, canaux:[] }, stock_faible:[],
+};
+test('première connexion sans mesure, même avec des jours sans données', () => {
+  const b = blocsDisponibles({...vierge,serie:[{date:p.debut,ca:null,ca_avant:null}]});
+  assert.equal(b.releve || b.courbe || b.objectif || b.origine, false);
+});
+test('la dépense nulle est réelle, la boutique reste absente', () => {
+  const b = blocsDisponibles({...vierge,periode:{...sansReleve,depense:0},canaux:[{canal:'meta',ca:0,declare:null,depense:0}]});
+  assert.equal(b.releve && b.publicite, true);
+  assert.equal(b.ventes || b.origine || b.roas || b.declarations, false);
+});
+test('une boutique sans vente garde le zéro sans graphique vide', () => {
+  const b = blocsDisponibles({...vierge,periode:{...sansReleve,jours_ca:1,ca:0,commandes:0},serie:[{date:p.debut,ca:0,ca_avant:null}]});
+  assert.equal(b.ventes && b.releve, true);
+  assert.equal(b.courbe, false);
+});
 
 test('30 jours UTC terminés et précédent sans chevauchement, même aux changements d’heure',()=>{
   for (const maintenant of ['2026-03-29T00:15:00Z','2026-03-30T00:15:00Z','2026-10-25T00:15:00Z','2026-10-26T00:15:00Z','2026-11-11T23:45:00Z']) {

@@ -70,6 +70,7 @@ export function VentesDuJour({ client }: { client: string }) {
 
   const courant = etat?.client === client ? etat : null;
   const jour = courant?.jour?.date === utc() ? courant.jour : null;
+  if (!jour && !courant?.erreur) return null;
   const date = new Date().toLocaleDateString('fr-FR', { timeZone: 'UTC', day: 'numeric', month: 'short' });
   return (
     <section aria-label="Ventes du jour" className="flex flex-wrap items-center gap-x-6 gap-y-2 rounded-box border border-line bg-paper px-4 py-3 text-sm print:hidden">
@@ -82,7 +83,7 @@ export function VentesDuJour({ client }: { client: string }) {
           <span>CA net <b className="font-semibold">{euro(jour.ca)}</b></span>
           <span>{nombre(jour.commandes)} commande{jour.commandes === 1 ? '' : 's'}</span>
           <span className="text-xs text-ink-muted">Relevé à {new Date(jour.maj_le).toLocaleTimeString('fr-FR')}</span>
-        </> : <span className="text-ink-muted">{!courant ? 'Chargement…' : courant.erreur ? 'Relevé indisponible' : 'Premier relevé en attente'}</span>}
+        </> : <span className="text-ink-muted">Relevé indisponible</span>}
       </div>
     </section>
   );

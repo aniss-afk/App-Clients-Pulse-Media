@@ -13,7 +13,7 @@ const ETAT_DEMANDE: Record<string, string> = { envoyee: 'Envoyée', prise_en_com
  * c'est lui qui rend le futur crédible.
  */
 export function Suivi() {
-  const { etapes, actions, campagnes, chargement, suivi, rapports, recharger, documents, demandes } = useDonnees();
+  const { ca, metriques, creations, etapes, actions, campagnes, chargement, suivi, rapports, recharger, documents, demandes } = useDonnees();
   const produitDe = useMemo(() => new Map(campagnes.map((c) => [c.id, c.produit])), [campagnes]);
   const aujourdHui = new Date().toISOString().slice(0, 10);
 
@@ -25,18 +25,12 @@ export function Suivi() {
   const arrive = useMemo(() => etapes.filter((e) => e.statut !== 'fait')
     .sort((x, y) => (x.date < y.date ? -1 : 1)), [etapes]);
 
-  /* Les rapports du mois : un par mois écoulé depuis la première campagne, six au plus. */
-  const moisRapports = useMemo(() => {
-    const debut = campagnes.map((c) => c.debut).sort()[0]?.slice(0, 7);
-    const liste: string[] = [];
-    const d = new Date();
-    for (let i = 1; i <= 6; i++) {
-      const m = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() - i, 1)).toISOString().slice(0, 7);
-      if (debut && m < debut) break;
-      liste.push(m);
-    }
-    return liste;
-  }, [campagnes]);
+  // Seuls les mois clos réellement couverts peuvent ouvrir un rapport.
+  const moisRapports = [...new Set([
+    ...ca.map(x => x.date.slice(0, 7)),
+    ...metriques.map(x => x.date.slice(0, 7)),
+    ...creations.flatMap(c => c.statut === 'en_ligne' && c.publieeLe ? [c.publieeLe.slice(0, 7)] : []),
+  ])].filter(m => m < aujourdHui.slice(0, 7)).sort().reverse().slice(0, 6);
 
   if (chargement) return <Vide>Chargement…</Vide>;
   const ouvertes = suivi.filter((x) => x.statut === 'ouverte');
@@ -52,24 +46,19 @@ export function Suivi() {
       )}
 
       <Rangee>
-        <Bloc titre="Ce qu’on a fait">
-          {fait.length === 0 ? <Vide>Rien encore</Vide> : (
+        {fait.length > 0 && <Bloc titre="Ce qu’on a fait">
             <Lignes>{fait.slice(0, 12).map((l) => <Ligne key={l.cle} titre={l.titre} sous={l.sous || undefined} fin={dateCourte(l.date)} />)}</Lignes>
-          )}
-        </Bloc>
-        <Bloc titre="Ce qui arrive">
-          {arrive.length === 0 ? <Vide>Rien de planifié</Vide> : (
+        </Bloc>}
+        {arrive.length > 0 && <Bloc titre="Ce qui arrive">
             <Lignes>{arrive.map((e) => (
               <Ligne key={e.id} titre={e.titre} sous={e.campagneId ? produitDe.get(e.campagneId) : undefined}
                 fin={e.statut === 'en_cours' ? <span className="flex items-center gap-2"><Etiquette ton="noir">En cours</Etiquette>{dateCourte(e.date)}</span> : dateCourte(e.date)} />
             ))}</Lignes>
-          )}
-        </Bloc>
+        </Bloc>}
       </Rangee>
 
       <Rangee sens="droite">
-        <Bloc titre="Rapports mensuels">
-          {moisRapports.length + rapports.length === 0 ? <Vide>Le premier rapport arrive à la fin du mois</Vide> : (
+        {moisRapports.length + rapports.length > 0 && <Bloc titre="Rapports mensuels">
             <Lignes>
               {moisRapports.map((m) => <Ligne key={m} titre={libelleMois(m).replace(/^./, (x) => x.toUpperCase())} sous="Ventes, pub, créations du mois" vers={`/rapports/${m}`} />)}
               {rapports.map((r) => (
@@ -78,14 +67,12 @@ export function Suivi() {
                   fin={r.drive_url?.startsWith('https://') ? <a className="underline underline-offset-4" href={r.drive_url} target="_blank" rel="noopener noreferrer">Ouvrir</a> : undefined} />
               ))}
             </Lignes>
-          )}
-        </Bloc>
+        </Bloc>}
         <Demandes demandes={demandes} onFait={recharger} />
       </Rangee>
 
       <Rangee>
-        <Bloc titre="Campagnes">
-          {campagnes.length === 0 ? <Vide>Aucune campagne pour le moment</Vide> : (
+        {campagnes.length > 0 && <Bloc titre="Campagnes">
             <Lignes>
               {campagnes.slice().sort((a, b) => (a.debut < b.debut ? 1 : -1)).map((c) => (
                 <Ligne key={c.id} titre={c.produit}
@@ -93,18 +80,15 @@ export function Suivi() {
                   fin={`${dateCourte(c.debut)} → ${dateCourte(c.fin)}`} />
               ))}
             </Lignes>
-          )}
-        </Bloc>
-        <Bloc titre="Documents">
-          {documents.length === 0 ? <Vide>Aucun document pour le moment</Vide> : (
+        </Bloc>}
+        {documents.length > 0 && <Bloc titre="Documents">
             <Lignes>
               {documents.map((doc) => (
                 <Ligne key={doc.id} titre={doc.nom} sous={`${NOM_DOCUMENT[doc.type] ?? doc.type} · ${dateCourte(doc.date)}`}
                   fin={doc.url?.startsWith('https://') ? <a className="underline underline-offset-4" href={doc.url} target="_blank" rel="noopener noreferrer">Ouvrir</a> : undefined} />
               ))}
             </Lignes>
-          )}
-        </Bloc>
+        </Bloc>}
       </Rangee>
     </>
   );
@@ -128,7 +112,7 @@ function Demandes({ demandes, onFait }: { demandes: { id: string; date: string; 
         <div><button type="submit" disabled={envoi || !texte.trim()} className="rounded-pill bg-ink px-3.5 py-1.5 text-[13px] font-medium text-paper disabled:opacity-50">Envoyer</button></div>
         {erreur && <p role="alert" className="text-sm text-red-ink">{erreur}</p>}
       </form>
-      {demandes.length === 0 ? <Vide>Aucune demande pour le moment</Vide> : (
+      {demandes.length > 0 && (
         <Lignes>
           {demandes.slice().sort((a, b) => (a.date < b.date ? 1 : -1)).map((d) => (
             <Ligne key={d.id} titre={d.texte} sous={d.reponse ? `Répondu : ${d.reponse}` : ETAT_DEMANDE[d.statut] ?? d.statut} fin={dateCourte(d.date)} />
