@@ -50,7 +50,7 @@ export function Createurs() {
   const moi = useMoi();
   const nomMarque = marque?.nom || moi?.marque || '';
   const [params, setParams] = useSearchParams();
-  const vue: Vue = params.get('vue') === 'suivi' ? 'suivi' : 'trouver';
+
   const ficheId = params.get('createur');
 
   const [catalogue, setCatalogue] = useState<CreateurCatalogue[] | null>(null);
@@ -125,6 +125,9 @@ export function Createurs() {
   }
 
   const chargement = catalogue === null || suivi === null;
+  const avecCatalogue = !!catalogue?.length || !!erreurs.catalogue;
+  const avecSuivi = !!suivi?.length || !!erreurs.suivi;
+  const vue: Vue = avecSuivi && (!avecCatalogue || params.get('vue') === 'suivi') ? 'suivi' : 'trouver';
 
   const bascule = (
     <div className="inline-flex rounded-pill bg-inset p-[3px] text-[13px]" role="group" aria-label="Vue">
@@ -145,20 +148,20 @@ export function Createurs() {
       <Titre titre="Créateurs" />
 
       <Rangee>
-        <Selection profils={profils} onFait={recharger} />
-        <Bloc titre="Vos créateurs">
-          {createurs.length === 0 ? <Vide>Aucun créateur engagé pour le moment</Vide> : (
+        {profils.length > 0 && <Selection profils={profils} onFait={recharger} />}
+        {createurs.length > 0 && <Bloc titre="Vos créateurs">
             <Lignes>
               {createurs.map((c) => (
                 <Ligne key={c.id} avant={<Initiales nom={c.prenom} />} titre={c.prenom}
                   sous={[nomReseau(c.reseau) ?? c.compte, `${c.videosPubliees} vidéo${c.videosPubliees > 1 ? 's' : ''} en ligne`, c.ventes ? `${c.ventes} vente${c.ventes > 1 ? 's' : ''}` : null].filter(Boolean).join(' · ')} />
               ))}
             </Lignes>
-          )}
-        </Bloc>
+        </Bloc>}
       </Rangee>
 
-      <Bloc titre="Trouver un créateur" action={bascule}>
+      {!chargement && !avecCatalogue && !avecSuivi && !profils.length && !createurs.length &&
+        <Vide>Les profils proposés par votre équipe apparaîtront ici.</Vide>}
+      {(avecCatalogue || avecSuivi) && <Bloc titre={vue === 'suivi' ? 'Mes choix' : 'Trouver un créateur'} action={avecCatalogue && avecSuivi && bascule}>
         {chargement ? (
           <Vide>Chargement…</Vide>
         ) : vue === 'suivi' ? (
@@ -192,7 +195,7 @@ export function Createurs() {
             )}
           </>
         )}
-      </Bloc>
+      </Bloc>}
 
       {fiche && (
         <FicheCreateur

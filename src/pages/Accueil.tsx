@@ -1,3 +1,4 @@
+import { blocsDisponibles } from '../services/blocs';
 import { VentesDuJour } from './VentesDuJour';
 import { useReleve } from '../services/useReleve';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -50,7 +51,7 @@ export function Accueil({ performances = false }: { performances?: boolean }) {
   const briefsAValider = briefs.filter((b) => b.statut === 'a_valider');
   const videosAValider = creations.filter((c) => c.statut === 'a_valider');
   const profilsATrancher = profils.filter((p) => p.etape === 'chez_client' && p.choix === null);
-  const outilsARelier = (outils ?? []).filter((o) => o.etat === 'a_faire' || o.etat === 'plus_tard');
+  const outilsARelier = (outils ?? []).filter((o) => o.etat === 'a_faire' || o.etat === 'plus_tard' || o.reconnecter);
 
   const alertes: Alerte[] = [
     ...(vue?.stock_faible ?? []).map((s) => ({
@@ -61,13 +62,21 @@ export function Accueil({ performances = false }: { performances?: boolean }) {
     ...briefsAValider.map((b) => ({ titre: `Brief ${b.produit}`, texte: 'à valider avant le tournage', vers: '/creations', action: 'Ouvrir' })),
   ];
 
+  const { ventes, canaux, publicite, declarations, roas, origine, releve, courbe, objectif } = blocsDisponibles(vue);
+  const relie = outils?.some(o => o.etat === 'relie' || o.etat === 'envoye');
+  const relier = !relie && outilsARelier.length > 0;
+  const comparaison = vue && (vue.avant.jours_ca > 0 || vue.avant.depense != null);
+  const validations = briefsAValider.length + videosAValider.length + profilsATrancher.length;
+  const aFaire = validations > 0 || (outilsARelier.length > 0 && (releve || !relier));
+  const top = creations.filter(c => c.statut === 'en_ligne' && c.ventes > 0).sort((a,b) => b.ventes - a.ventes).slice(0,5);
+  const vide = !releve && !objectif && (performances || (!aFaire && !alertes.length && !top.length));
   const prenom = (moi?.nom ?? '').split(' ')[0];
   return (
     <>
       <Titre
         titre={performances ? 'Performances' : prenom ? `Bonjour ${prenom}` : 'Vue d’ensemble'}
-        sous={vue ? `${date(vue.fenetre.debut)} au ${date(vue.fenetre.fin)} · comparé à la période d’avant` : undefined}
-        action={
+        sous={vue && releve ? `${date(vue.fenetre.debut)} au ${date(vue.fenetre.fin)}${comparaison ? ' · comparé à la période d’avant' : ''}` : undefined}
+        action={(releve || relie || periode !== '28') &&
           <label>
             <span className="sr-only">Période</span>
             <select value={periode} onChange={(e) => setPeriode(e.target.value as Periode)} className="cursor-pointer rounded-pill border border-line bg-paper px-4 py-2 text-sm">
@@ -80,40 +89,43 @@ export function Accueil({ performances = false }: { performances?: boolean }) {
       {erreur && <p role="alert" className="rounded-box bg-red-pale px-4 py-2.5 text-sm text-red-ink">Les chiffres n’ont pas pu être lus : {erreur}</p>}
 
       {moi?.clientId && outils?.some(o => o.outil === 'shopify' && o.etat === 'relie') && <VentesDuJour key={moi.clientId} client={moi.clientId} />}
-      <ChiffresCles vue={vue} />
+      {erreurOutils && <p role="alert" className="text-sm text-red-ink">Impossible d’actualiser les outils. <Link className="underline" to="/outils">Vérifier mes accès</Link></p>}
+      {!erreur && !erreurOutils && vide && (
+        <Vide>{!vue || !outils ? 'Chargement…' : relier
+          ? <>Votre analyse apparaîtra ici dès que vous aurez <Link to="/outils" className="font-medium text-ink underline underline-offset-4">relié vos comptes</Link>.</>
+          : 'Votre analyse apparaîtra ici dès réception des premières données pour cette période.'}</Vide>
+      )}
+      {releve && <ChiffresCles vue={vue} />}
 
       {performances ? <>
-        {vue && <div className="flex flex-wrap items-center justify-between gap-2 print:hidden">
+        {vue && releve && <div className="flex flex-wrap items-center justify-between gap-2 print:hidden">
           <button type="button" className="rounded-pill bg-ink px-4 py-2 text-sm text-paper" onClick={()=>window.print()}>Imprimer cette période</button>
           <Link className="rounded-pill border border-line bg-paper px-4 py-2 text-sm" to={`/rapports/${vue.fenetre.fin.slice(0,7)}`}>Rapport mensuel</Link>
         </div>}
-        <Rangee sens="gauche"><Courbe vue={vue} /><Objectif vue={vue} /></Rangee>
-        <Canaux vue={vue}/>
-        <Bloc titre="Dépenses et ventes par canal">
-          {!vue?.canaux.length ? <Vide>{erreur?'Lecture interrompue':vue?'Pas encore relevé':'Chargement…'}</Vide> :
+        <Rangee sens="gauche">{courbe && <Courbe vue={vue} />}{objectif && <Objectif vue={vue} />}</Rangee>
+        {origine && vue && <Canaux vue={{...vue, canaux}} />}
+        {vue && canaux.length > 0 && <Bloc titre={ventes && publicite ? "Dépenses et ventes par canal" : "Détail par canal"}>
             <div className="overflow-x-auto">
-              <table className="w-full min-w-[510px] text-right text-sm tabular-nums">
-                <thead className="text-ink-muted"><tr><th className="py-2 text-left">Canal</th><th>Publicité</th><th>Ventes boutique</th><th>Ventes déclarées</th><th>ROAS boutique</th></tr></thead>
-                <tbody>{vue.canaux.map(c=><tr key={c.canal} className="border-t border-line">
+              <table className="w-full text-right text-sm tabular-nums [&_th]:whitespace-nowrap [&_th+th]:pl-4">
+                <thead className="text-ink-muted"><tr><th className="py-2 text-left">Canal</th>{publicite && <th>Publicité</th>}{ventes && <th>Ventes boutique</th>}
+                  {declarations && <th>Ventes déclarées</th>}{roas && <th>ROAS boutique</th>}</tr></thead>
+                <tbody>{canaux.map(c=><tr key={c.canal} className="border-t border-line">
                   <th scope="row" className="py-3 text-left font-medium">{NOM_CANAL_VUE[c.canal]??c.canal}</th>
-                  <td>{c.depense==null?'—':euro(c.depense)}</td><td>{vue.periode.jours_ca > 0 ? euro(c.ca) : '—'}</td>
-                  <td>{c.declare==null?'—':euro(c.declare)}</td><td>{vue.periode.jours_ca > 0 && c.depense && c.depense>0?(c.ca/c.depense).toFixed(2).replace('.',','):'—'}</td>
+                  {publicite && <td>{c.depense == null ? '—' : euro(c.depense)}</td>}
+                  {ventes && <td>{euro(c.ca)}</td>}
+                  {declarations && <td>{c.declare == null ? '—' : euro(c.declare)}</td>}
+                  {roas && <td>{c.depense && c.depense > 0 ? (c.ca / c.depense).toFixed(2).replace('.', ',') : '—'}</td>}
                 </tr>)}</tbody>
               </table>
-            </div>}
-        </Bloc>
+            </div>
+        </Bloc>}
       </> : <>
-        <div className="flex flex-wrap justify-end gap-3 text-sm">
-          {outilsARelier.length>0&&<Link to="/outils" className="rounded-pill bg-paper px-4 py-2">Outils à relier · {outilsARelier.length}</Link>}
+        {releve && <div className="flex justify-end text-sm">
           <Link to={`/performance?periode=${periode}`} className="rounded-pill bg-ink px-4 py-2 text-paper">Voir les performances</Link>
-        </div>
+        </div>}
       <Rangee sens="gauche">
-        <Canaux vue={vue} />
-        <Bloc titre="On vous attend" className="order-first lg:order-none">
-          {erreurOutils && <p role="alert">Impossible d’actualiser les outils.</p>}
-          {briefsAValider.length + videosAValider.length + profilsATrancher.length + outilsARelier.length === 0 ? (
-            <Vide>{erreurOutils ? "Vérifiez vos outils" : outils ? "Rien à valider pour le moment" : "Chargement…"}</Vide>
-          ) : (
+        {origine && vue && <Canaux vue={{...vue, canaux}} />}
+        {aFaire && <Bloc titre="À faire" className="order-first lg:order-none">
             <Lignes>
               {briefsAValider.map((b) => (
                 <Ligne key={b.campagneId} vers="/creations" titre={`Brief · ${b.produit}`} sous="À valider avant le tournage" fin={<Etiquette>À valider</Etiquette>} />
@@ -131,18 +143,17 @@ export function Accueil({ performances = false }: { performances?: boolean }) {
                   sous={outilsARelier.map((o) => OUTILS[o.outil].nom).join(' · ')} fin={<Etiquette ton="gris">Vos outils</Etiquette>} />
               )}
             </Lignes>
-          )}
-        </Bloc>
+        </Bloc>}
       </Rangee>
 
       <Rangee sens="droite">
-        <Objectif vue={vue} />
-        <Courbe vue={vue} />
+        {objectif && <Objectif vue={vue} />}
+        {courbe && <Courbe vue={vue} />}
       </Rangee>
 
-      <Bloc titre="Vos créas qui vendent" action={<Link to="/creations" className="rounded-pill border border-line px-3.5 py-1.5 text-sm">Toutes les créations</Link>}>
-        <CreasQuiVendent />
-      </Bloc>
+      {top.length > 0 && <Bloc titre="Vos créas qui vendent" action={<Link to="/creations" className="rounded-pill border border-line px-3.5 py-1.5 text-sm">Toutes les créations</Link>}>
+        <CreasQuiVendent top={top} />
+      </Bloc>}
       </>}
     </>
   );
@@ -152,12 +163,13 @@ export function Accueil({ performances = false }: { performances?: boolean }) {
 
 function ChiffresCles({ vue }: { vue: VueEnsemble | null }) {
   const p = vue?.periode, a = vue?.avant;
+  if (!p || (!p.jours_ca && p.depense == null)) return null;
   const retour = (t?: { ca: number | null; depense: number | null }) => (t?.ca != null && t.depense ? t.ca / t.depense : null);
   const cout = p?.depense && p.nouveaux_clients ? p.depense / p.nouveaux_clients : null;
   return (
     <Chiffres items={[
       { libelle: 'Ventes de la boutique', valeur: p?.ca != null ? euro(Math.round(p.ca)) : '—',
-        sous: p?.commandes != null ? `${nombre(p.commandes)} commandes` : 'Pas encore relevé', ecart: ecartPct(p?.ca ?? null, a?.ca ?? null) },
+        sous: p?.commandes != null ? `${nombre(p.commandes)} commandes` : undefined, ecart: ecartPct(p?.ca ?? null, a?.ca ?? null) },
       { libelle: 'Dépenses publicitaires', valeur: p?.depense == null ? '—' : euro(Math.round(p.depense)), ecart:ecartPct(p?.depense??null,a?.depense??null) },
       { libelle: 'Commandes', valeur:p?.commandes==null?'—':nombre(p.commandes), ecart:ecartPct(p?.commandes??null,a?.commandes??null) },
       { libelle: 'Panier moyen', valeur:p?.commandes && p.ca!=null?euro(p.ca/p.commandes):'—',
@@ -166,7 +178,7 @@ function ChiffresCles({ vue }: { vue: VueEnsemble | null }) {
         sous: cout !== null ? `${euro(Math.round(cout))} de pub chacun` : undefined, ecart: ecartPct(p?.nouveaux_clients ?? null, a?.nouveaux_clients ?? null) },
       { libelle: 'Retour sur la pub', valeur: retour(p) !== null ? retour(p)!.toFixed(2).replace('.', ',') : '—',
         sous: p?.depense ? `pour ${euro(Math.round(p.depense))} de pub` : p?.depense===0?'Pas de pub sur la période':'Pas encore relevé', ecart: ecartPct(retour(p), retour(a)) },
-    ]} />
+    ].filter(item => item.valeur !== '—')} />
   );
 }
 
@@ -177,7 +189,7 @@ function Canaux({ vue }: { vue: VueEnsemble | null }) {
   const pc = vue?.premier_contact;
   const premierLisible = !!pc && pc.nouveaux > 0 && pc.vus / pc.nouveaux >= 0.5;
   const boutique = (vue?.periode.jours_ca ?? 0) > 0;
-  const canaux = vue?.canaux ?? [];
+  const canaux = (vue?.canaux ?? []).filter(c => boutique || c.declare != null);
   const max = Math.max(1, ...canaux.map((c) => Math.max(c.ca, c.declare ?? 0)));
   const declareTotal = canaux.reduce((s, c) => s + (c.declare ?? 0), 0);
   const relieTotal = canaux.filter((c) => c.declare !== null).reduce((s, c) => s + c.ca, 0);
@@ -185,14 +197,14 @@ function Canaux({ vue }: { vue: VueEnsemble | null }) {
 
   return (
     <Bloc titre="D’où viennent vos ventes" action={
-      premierLisible ? (
+      premierLisible && canaux.length > 0 ? (
         <span role="group" aria-label="Contact" className="inline-flex rounded-pill bg-inset p-[3px] text-[13px]">
           <button type="button" aria-pressed={contact === 'dernier'} className={bouton(contact === 'dernier')} onClick={() => setContact('dernier')}>Dernier contact</button>
           <button type="button" aria-pressed={contact === 'premier'} className={bouton(contact === 'premier')} onClick={() => setContact('premier')}>Premier contact</button>
         </span>
       ) : undefined
     }>
-      {contact === 'premier' && premierLisible && pc ? (
+      {(contact === 'premier' || !canaux.length) && premierLisible && pc ? (
         <>
           <p className="text-xs text-ink-faint">Part des nouveaux clients selon le canal qui leur a fait connaître la marque</p>
           <div>
@@ -206,13 +218,11 @@ function Canaux({ vue }: { vue: VueEnsemble | null }) {
           </div>
           <p className="border-t border-line pt-2.5 text-xs text-ink-faint">Vu pour {Math.round((pc.vus / pc.nouveaux) * 100)} % des nouveaux clients. Shopify ne garde que le dernier contact.</p>
         </>
-      ) : canaux.length === 0 ? (
-        <Vide>Rien sur la période</Vide>
       ) : (
         <>
           <div className="flex flex-wrap gap-4 text-xs text-ink-faint">
             {boutique ? <span><i className="mr-1.5 inline-block h-1.5 w-3.5 rounded-pill bg-red align-middle" />Confirmé par votre boutique</span> : <span>Ventes boutique indisponibles pour cette période</span>}
-            <span><i className="mr-1.5 inline-block h-[3px] w-3.5 rounded-pill bg-line-strong align-middle" />Ce que la régie déclare</span>
+            {canaux.some(c => c.declare != null) && <span><i className="mr-1.5 inline-block h-[3px] w-3.5 rounded-pill bg-line-strong align-middle" />Ce que la régie déclare</span>}
           </div>
           <div>
             {canaux.map((c) => (
@@ -223,7 +233,7 @@ function Canaux({ vue }: { vue: VueEnsemble | null }) {
                   {c.declare !== null && <span className="block h-1 rounded-pill bg-line-strong" style={{ width: `${(c.declare / max) * 100}%` }} />}
                 </span>
                 <span className="whitespace-nowrap text-right tabular-nums">
-                  <b>{boutique ? euro(Math.round(c.ca)) : '—'}</b>
+                  {boutique && <b>{euro(Math.round(c.ca))}</b>}
                   {c.declare !== null && <span className="block text-xs text-ink-faint">la régie déclare {euro(Math.round(c.declare))}</span>}
                 </span>
               </div>
@@ -245,8 +255,8 @@ function Canaux({ vue }: { vue: VueEnsemble | null }) {
 function Objectif({ vue }: { vue: VueEnsemble | null }) {
   const o = vue?.objectif;
   const titre = o ? `Objectif de ${nomMois(o.mois)}` : 'Objectif du mois';
-  if (!o || !o.ca_objectif) return <Bloc titre={titre}><Vide>Pas d’objectif fixé</Vide></Bloc>;
-  const fait = o.ca_mois ?? 0;
+  if (!o?.ca_objectif || o.ca_mois == null) return null;
+  const fait = o.ca_mois;
   const part = Math.min(1, fait / o.ca_objectif);
   const rythme = o.jour / o.jours_mois;
   const projection = o.jour ? (fait / o.jour) * o.jours_mois : null;
@@ -305,10 +315,7 @@ function Courbe({ vue }: { vue: VueEnsemble | null }) {
         <span><i className="mr-1.5 inline-block h-[3px] w-3.5 rounded-pill bg-ink align-middle" />Ventes de la boutique</span>
         <span><i className="mr-1.5 inline-block w-3.5 border-t-2 border-dashed border-ink-faint align-middle" />Période d’avant</span>
       </div>
-      <div ref={boite} className={serie.some((x) => x.ca || x.ca_avant) ? 'relative h-[250px]' : 'relative'}>
-        {/* Une marque neuve : la série a ses jours mais aucun chiffre ; une boutique sans vente : que des zéros. */}
-        {serie.length === 0 || serie.every((x) => x.ca === null && x.ca_avant === null) ? <Vide>Pas encore relevé</Vide>
-          : serie.every((x) => !x.ca && !x.ca_avant) ? <Vide>Rien sur la période</Vide> : (
+      <div ref={boite} className="relative h-[250px]">
           <svg className="absolute inset-0 h-full w-full" role="img" aria-label="Ventes par jour">
             {[0, dessin.haut / 2, dessin.haut].map((v) => (
               <g key={v}>
@@ -330,7 +337,6 @@ function Courbe({ vue }: { vue: VueEnsemble | null }) {
               </text>
             ))}
           </svg>
-        )}
       </div>
     </Bloc>
   );
@@ -338,10 +344,7 @@ function Courbe({ vue }: { vue: VueEnsemble | null }) {
 
 /* ---------------- Créas qui vendent ---------------- */
 
-function CreasQuiVendent() {
-  const { creations } = useDonnees();
-  const top = creations.filter((c) => c.statut === 'en_ligne' && c.ventes > 0).sort((a, b) => b.ventes - a.ventes).slice(0, 5);
-  if (!top.length) return <Vide>Pas encore de vente reliée à une créa</Vide>;
+function CreasQuiVendent({top}: {top: ReturnType<typeof useDonnees>['creations']}) {
   return (
     <div className="grid grid-cols-2 gap-3.5 sm:grid-cols-5">
       {top.map((c, i) => (

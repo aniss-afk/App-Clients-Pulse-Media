@@ -50,6 +50,8 @@ export function Creations() {
   return (
     <>
       <Titre titre="Créations" />
+      {!erreur && !brief && !briefsAttente.length && !attente.length && !livrees.length && !enLigne.length &&
+        <Vide>Vos briefs et créations apparaîtront ici dès que l’équipe vous les enverra.</Vide>}
       {erreur && <p role="alert" className="text-sm text-red-ink">{erreur}</p>}
 
       {brief && (
@@ -59,8 +61,7 @@ export function Creations() {
       )}
 
       <Rangee>
-        <Bloc titre="À valider">
-          {briefsAttente.length + attente.length === 0 ? <Vide>Rien n’attend votre retour</Vide> : (
+        {briefsAttente.length + attente.length > 0 && <Bloc titre="À valider">
             <Lignes>
               {briefsAttente.map((b) => (
                 <Ligne key={b.campagneId} titre={`Brief · ${b.produit}`} sous={`Envoyé le ${dateCourte(b.envoyeLe)} · à valider avant le tournage`}
@@ -76,27 +77,20 @@ export function Creations() {
                   </span>} />
               ))}
             </Lignes>
-          )}
-        </Bloc>
-        <Bloc titre="Livrées ce mois">
-          {livrees.length === 0 ? <Vide>Rien de livré ce mois-ci</Vide> : (
+        </Bloc>}
+        {livrees.length > 0 && <Bloc titre="Livrées ce mois">
             <Lignes>
               {livrees.map((c) => (
                 <Ligne key={c.id} titre={c.titre} sous={c.motif ? `${c.statut === 'refusee' ? 'Refusée' : 'Reprise demandée'} : ${c.motif}` : c.createur ?? 'Pulse'}
                   fin={c.statut === 'a_revoir' ? <Etiquette ton="orange">Reprise</Etiquette> : c.statut === 'refusee' ? <Etiquette ton="rouge">Refusée</Etiquette> : dateCourte(c.deposeLe)} />
               ))}
             </Lignes>
-          )}
-        </Bloc>
+        </Bloc>}
       </Rangee>
 
-      <Bloc titre="Ce qui vend">
-        {vend.length === 0 ? <Vide>Pas encore de vente reliée à une créa</Vide> : <Grille creas={vend} ventes />}
-      </Bloc>
+      {vend.length > 0 && <Bloc titre="Ce qui vend"><Grille creas={vend} ventes /></Bloc>}
 
-      <Bloc titre="En ligne">
-        {enLigne.length === 0 ? <Vide>Aucune créa en ligne pour le moment</Vide> : <Grille creas={enLigne} />}
-      </Bloc>
+      {enLigne.length > 0 && <Bloc titre="En ligne"><Grille creas={enLigne} /></Bloc>}
 
       {aRevoir && <PanneauReprise creation={aRevoir} onFermer={() => setARevoir(null)} onFait={recharger} />}
     </>

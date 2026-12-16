@@ -64,8 +64,7 @@ export function Reglages() {
           <Champ libelle="Adresse de facturation" plein><input {...champ('adresse_facturation')} /></Champ>
           <Champ libelle="E-mail de facturation" plein><input {...champ('email_facturation', { type: 'email' })} /></Champ>
         </Carte>
-        <Bloc titre="Vos outils" action={<Link to="/outils" className="rounded-pill border border-line px-3.5 py-1.5 text-sm">Gérer</Link>}>
-          {outils.length === 0 ? <Vide>Aucun outil demandé pour le moment</Vide> : (
+        {outils.length > 0 && <Bloc titre="Vos outils" action={<Link to="/outils" className="rounded-pill border border-line px-3.5 py-1.5 text-sm">Gérer</Link>}>
             <Lignes>
               {outils.map((o) => (
                 <Ligne key={o.outil} titre={OUTILS[o.outil].nom} sous={OUTILS[o.outil].detail} fin={
@@ -76,8 +75,7 @@ export function Reglages() {
                 } />
               ))}
             </Lignes>
-          )}
-        </Bloc>
+        </Bloc>}
       </Rangee>
       <Equipe />
     </>
@@ -131,7 +129,7 @@ function Equipe() {
       </form>
       {pause && <p role="status" className="rounded-box bg-warning-bg px-3.5 py-2 text-sm text-warning">L’envoi des e-mails est en pause chez Pulse : l’invitation n’est pas partie. Réessayez plus tard.</p>}
       {faute && <p role="alert" className="text-sm text-red-ink">{faute}</p>}
-      {membres === null ? <Vide>Chargement…</Vide> : membres.length + invitations.length === 0 ? <Vide>Personne d’autre n’a accès pour le moment</Vide> : (
+      {membres === null ? <Vide>Chargement…</Vide> : membres.length + invitations.length > 0 && (
         <Lignes>
           {membres.map((m) => (
             <Ligne key={m.id} titre={m.nom || m.email} sous={[m.nom ? m.email : null, m.principal ? 'Contact principal' : null, m.moi ? 'Vous' : null].filter(Boolean).join(' · ') || undefined}

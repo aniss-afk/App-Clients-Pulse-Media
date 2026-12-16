@@ -34,7 +34,7 @@ export function Bloc({ titre, action, children, className }: { titre: string; ac
 /** Deux colonnes, la grande à gauche (2/3 + 1/3) ou à droite (1/3 + 2/3). */
 export function Rangee({ sens = 'gauche', children }: { sens?: 'gauche' | 'droite'; children: ReactNode }) {
   return (
-    <div className={cn('grid min-w-0 gap-4', sens === 'gauche' ? 'lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]' : 'lg:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]')}>
+    <div className={cn('grid min-w-0 gap-4 empty:hidden [&>*:only-child]:col-span-full', sens === 'gauche' ? 'lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]' : 'lg:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]')}>
       {children}
     </div>
   );
@@ -105,9 +105,9 @@ export function Ligne({ titre, sous, fin, vers, avant }: { titre: ReactNode; sou
   return vers ? <Link to={vers} className={cn(classe, 'hover:text-ink')}>{corps}</Link> : <div className={classe}>{corps}</div>;
 }
 
-/** Un bloc sans donnée garde sa place : une ligne qui le dit. */
+/** Un seul message par vue sans contenu, sans cadre. */
 export function Vide({ children }: { children: ReactNode }) {
-  return <p className="py-2 text-sm text-ink-faint">{children}</p>;
+  return <p role="status" className="max-w-prose py-4 text-[15px] leading-relaxed text-ink-muted">{children}</p>;
 }
 
 export interface Alerte { titre: string; texte: string; vers: string; action: string }
