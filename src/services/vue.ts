@@ -61,7 +61,7 @@ export function lienShopifySur(lien: string | null | undefined): string | null {
   if (!lien) return null;
   try {
     const u = new URL(lien);
-    return u.protocol === 'https:' && /(^|\.)(shopify\.com|myshopify\.com)$/.test(u.hostname) ? u.href : null;
+    return u.protocol === 'https:' && !u.username && !u.password && !u.port && /(^|\.)(shopify\.com|myshopify\.com)$/.test(u.hostname) ? u.href : null;
   } catch {
     return null;
   }
@@ -71,7 +71,7 @@ export function lienShopifySur(lien: string | null | undefined): string | null {
 export const OUTILS: Record<Outil, { nom: string; detail: string; champ: string | null; exemple: string; lettre: string }> = {
   shopify: { nom: 'Shopify', detail: 'Ventes, clients, stock', champ: 'Adresse de la boutique', exemple: 'votre-boutique.myshopify.com', lettre: 'S' },
   meta: { nom: 'Meta', detail: 'Facebook et Instagram : publicités', champ: 'ID du compte publicitaire', exemple: 'act_123456789', lettre: 'M' },
-  google: { nom: 'Google Ads', detail: 'Dépenses et conversions publicitaires', champ: 'ID client Google Ads', exemple: '123-456-7890', lettre: 'G' },
+  google: { nom: 'Google', detail: 'Ads, Analytics, Search Console et Merchant Center', champ: 'ID client Google Ads', exemple: '123-456-7890', lettre: 'G' },
   tiktok: { nom: 'TikTok', detail: 'Publicités et Spark Ads', champ: 'ID du compte annonceur', exemple: '7123456789012345678', lettre: 'T' },
   pinterest: { nom: 'Pinterest', detail: 'Publicités', champ: 'ID du compte publicitaire', exemple: '549755885175', lettre: 'P' },
   klaviyo: { nom: 'Klaviyo', detail: 'Invitez contact@bypulsemedia.fr comme utilisateur (rôle Analyste)', champ: null, exemple: '', lettre: 'K' },

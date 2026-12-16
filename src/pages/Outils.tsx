@@ -6,6 +6,7 @@ import { Bloc, CHAMP, Etiquette, Titre, Vide } from '../ui/qg';
 import { cn } from '../lib';
 
 import { appelerRegie, autoriser, lireRetour, retirerRetour } from '../services/regies';
+import { ServicesMarque } from './ServicesMarque';
 import { ChoixRegie } from './ChoixRegie';
 
 export function Outils() {
@@ -123,6 +124,8 @@ function LigneOutil({ o, ouvert, onOuvrir, onFait }: { o: OutilMarque; ouvert: b
         <p className="ml-12 mt-1 break-words text-sm text-ink-muted">{o.identifiant} · {o.derniere_sync
           ? 'Dernier relevé le '+new Date(o.derniere_sync).toLocaleString('fr-FR',{dateStyle:'short',timeStyle:'short'})
           : 'Premier relevé en attente'}</p>}
+      {import.meta.env.MODE!=='maquette'&&(o.outil==='google'||(o.outil==='shopify'&&o.etat!=='relie'))&&
+        <ServicesMarque outil={o.outil} relie={o.etat==='relie'} lien={!!lienShopify}/>}
       {o.etat==='relie' && o.outil==='meta' && o.identifiant && import.meta.env.MODE!=='maquette' &&
         <div className="ml-12 mt-2 text-sm">
           <button type="button" className="rounded-pill border border-line bg-paper px-3.5 py-2 disabled:opacity-60"

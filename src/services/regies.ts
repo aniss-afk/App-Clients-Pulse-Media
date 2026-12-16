@@ -1,18 +1,22 @@
 import { supabase } from '../auth/supabase';
 
-export type Regie = 'google'|'meta';
+export type Regie = 'google'|'meta'|'shopify';
+export const services={ga4:'Google Analytics 4',search_console:'Search Console',google_merchant:'Merchant Center'};
+export type Service=keyof typeof services;
+export type Lien={plateforme:Service;statut:string};
+
 export type Compte = { id: string; nom: string };
 export type Choix = { outil: Regie; empreinte: string; preuve: string };
-export const nomRegie = {meta:'Meta',google:'Google Ads'};
+export const nomRegie = {meta:'Meta',google:'Google Ads',shopify:'Shopify'};
 const cle = 'pulse-regie-en-cours';
 const echec = 'Connexion interrompue. Relancez-la depuis vos outils.';
 const refus = 'Autorisation refusée. Aucun compte n’a été ajouté.';
 const vide = 'Aucun compte annonceur actif en euros accessible. Vérifiez vos droits auprès de la régie.';
 const nonce = /^[0-9a-f]{64}$/;
-type Reponse = { url?:string; empreinte?:string; erreur?:string; comptes?:Compte[]; relie?:boolean; synchronise?:boolean; detail?:'termine'|'en_cours'|'incomplet' };
+type Reponse = { liens?:Lien[]; domaine?:string; catalogue?:Partial<Record<Service,Compte[]>>; alertes?:string[]; resultats?:{cle:string;ok:boolean}[]; url?:string; empreinte?:string; erreur?:string; comptes?:Compte[]; relie?:boolean; synchronise?:boolean; detail?:'termine'|'en_cours'|'incomplet' };
 
-export async function appelerRegie(action:'actualiser'|'depart'|'lister'|'valider'|'annuler', demande:Choix|{outil:Regie},compte?:string) {
-  const {data,error}=await supabase.functions.invoke<Reponse>('oauth-connexion/marque',{body:{action,...demande,compte}});
+export async function appelerRegie(action:'etat'|'actualiser'|'depart'|'lister'|'valider'|'annuler', demande:Choix|{outil:Regie},compte?:string,selection?:Partial<Record<Service,string>>) {
+  const {data,error}=await supabase.functions.invoke<Reponse>('oauth-connexion/marque',{body:{action,...demande,compte,selection}});
   if(error||!data) throw new Error(action==='actualiser'?'Actualisation non confirmée. Vérifiez le dernier relevé.':echec);
   if(data.erreur) throw new Error(data.erreur);
   return data;
@@ -35,7 +39,7 @@ export function lireRetour(): Choix|string|null {
   if(retour==='refus') return refus;
   if(retour==='vide') return vide;
   const [outil,empreinte,preuve,...reste]=retour.split('.');
-  if((outil!=='meta'&&outil!=='google')||!nonce.test(empreinte)||!nonce.test(preuve)||reste.length||
+  if((outil!=='meta'&&outil!=='google'&&outil!=='shopify')||!nonce.test(empreinte)||!nonce.test(preuve)||reste.length||
     sessionStorage.getItem(cle)!==outil+'.'+empreinte) return echec;
   return {outil,empreinte,preuve};
 }
