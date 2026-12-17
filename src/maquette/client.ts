@@ -10,11 +10,14 @@
  *
  * Aucune requête ne sort de la page.
  */
-import { USER_ID, catalogue, etatInitial, fichiersStudio, mesCreateurs, performanceCreas, portfolio, type Ligne } from './donnees';
+import { USER_ID, catalogue, etatInitial, etatMarqueNeuve, fichiersStudio, mesCreateurs, performanceCreas, portfolio, type Ligne } from './donnees';
 import { VIDEO_DEMO } from './images';
 import { enregistrerProfil, outilsEtat, renseigner, vueEnsemble } from './vue';
 
-const etat = etatInitial();
+/* `?neuve` : une marque tout juste créée depuis le QG, sans aucune donnée. */
+const etat = typeof location !== 'undefined' && new URLSearchParams(location.search).has('neuve') ? etatMarqueNeuve() : etatInitial();
+/* `?sans-createurs` : une marque sans l'option créateurs (réglée par l'agence dans le QG). */
+if (typeof location !== 'undefined' && new URLSearchParams(location.search).has('sans-createurs')) etat.tables.clients[0].option_createurs = false;
 
 type Erreur = { message: string; code?: string };
 type Reponse<T> = { data: T; error: Erreur | null; count?: number | null };
@@ -157,12 +160,18 @@ function createursEngages(): Ligne[] {
 
 const maintenant = () => new Date().toISOString();
 
-const outilsMarque: Ligne[] = [];
+const neuve = !etat.tables.ca_jour.length;
+const outilsMarque: Ligne[] = neuve ? [] : [
+  { outil: 'shopify', etat: 'relie', identifiant: 'atelier-sauge.myshopify.com', derniere_sync: maintenant() },
+  { outil: 'meta', etat: 'relie', identifiant: 'Atelier Sauge · France', derniere_sync: maintenant() },
+  { outil: 'klaviyo', etat: 'envoye', gere_agence: true },
+];
+if (neuve) etat.tables.clients[0].option_createurs = false;
 const fiche = () => etat.tables.clients[0];
 
 const FONCTIONS: Record<string, (a: Record<string, unknown>) => unknown> = {
   collegues_marque: () => equipe,
-  notifications_marque: () => notifications,
+  notifications_marque: () => (etat.tables.ca_jour.length ? notifications : []),
   marquer_notifications_lues: () => { notifications.forEach((n) => { n.lue = true; }); return null; },
   mon_recap_email: () => recap.oui,
   regler_recap_email: (a) => { recap.oui = a.p_oui !== false; return null; },
@@ -179,6 +188,14 @@ const FONCTIONS: Record<string, (a: Record<string, unknown>) => unknown> = {
   briefs_marque: () => etat.briefs,
   selection_marque: () => etat.selection.filter((p) => ['chez_client', 'retour_client'].includes(String(p.etape_selection))),
   suivi_marque: () => etat.suivi,
+  club_marque: (a) => neuve ? null : ({ jours: Number(a.p_jours ?? 28), lignes: [
+    { jour: '2026-12-16', emplacement: 'popup_pub', affichages: 412, inscriptions: 37 },
+    { jour: '2026-12-16', emplacement: 'menu', affichages: 96, inscriptions: 11 },
+    { jour: '2026-12-17', emplacement: 'popup_pub', affichages: 388, inscriptions: 29 },
+    { jour: '2026-12-17', emplacement: 'banniere_accueil', affichages: 230, inscriptions: 9 },
+    { jour: '2026-12-17', emplacement: 'tiroir_panier', affichages: 54, inscriptions: 6 },
+    { jour: '2026-12-17', emplacement: 'page_club', affichages: 71, inscriptions: 18 },
+  ] }),
   rapports_marque: () => etat.rapports,
   catalogue_marque: () => catalogue(etat),
   mes_createurs_marque: () => mesCreateurs(etat),
@@ -360,6 +377,24 @@ const storage = {
 };
 
 export const supabase = {
+  functions: {
+    async invoke(nom:string,{body}:{body:{outil:string;action:string;compte?:string}}) {
+      if(nom!=='oauth-connexion/marque')return echec('Action non simulée');
+      const marque=String(fiche().nom);
+      if(body.action==='lister') return ok({
+        comptes:[{id:'123-456-7890',nom:marque+' · France'}],
+        catalogue:body.outil==='google'?{
+          ga4:[{id:'10001',nom:marque}],search_console:[{id:'site',nom:String(fiche().site)}],
+          google_merchant:[{id:'20001',nom:marque+' · Boutique'}]
+        }:undefined
+      });
+      if(body.action==='valider' && body.compte){
+        outilsMarque.push({outil:body.outil,etat:'relie',identifiant:body.compte,derniere_sync:maintenant()});
+        return ok({relie:true,synchronise:true});
+      }
+      return ok({});
+    },
+  },
   from: (table: string) => new Requete(table),
   rpc,
   auth,

@@ -51,11 +51,14 @@ const teinte = (id: string) =>
   TEINTES[[...id].reduce((n, c) => n + c.charCodeAt(0), 0) % TEINTES.length];
 
 export async function marque(): Promise<Marque | null> {
-  const { data, error } = await supabase
+  const colonnes = 'id, nom, contact, email, site, telephone, secteur, depuis';
+  let { data, error } = await supabase
     .from('clients')
-    .select('id, nom, contact, email, site, telephone, secteur, depuis')
+    .select(`${colonnes}, option_createurs`)
     .limit(1)
     .maybeSingle();
+  /* Base sans la colonne (migration option_createurs pas encore passée) : l'espace reste tel qu'avant, créateurs compris. */
+  if (error?.code === '42703') ({ data, error } = await supabase.from('clients').select(colonnes).limit(1).maybeSingle());
   if (error) throw new Error(error.message);
   if (!data) throw new Error('Aucune marque accessible.');
   return {
@@ -67,6 +70,7 @@ export async function marque(): Promise<Marque | null> {
     telephone: data.telephone ?? '',
     secteur: data.secteur ?? '',
     depuis: jour(data.depuis),
+    optionCreateurs: (data as { option_createurs?: boolean }).option_createurs ?? true,
   };
 }
 

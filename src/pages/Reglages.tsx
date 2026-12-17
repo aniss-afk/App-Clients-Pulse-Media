@@ -1,3 +1,4 @@
+import { aRelierParLaMarque } from '../services/blocs';
 import { FormEvent, ReactNode, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Check, Loader2, LogOut, X } from 'lucide-react';
@@ -47,6 +48,7 @@ export function Reglages() {
             <Ligne titre={moi?.nom ?? moi?.email} sous={moi?.email} />
             <MotDePasse email={moi?.email ?? ''} />
             <RecapEmail />
+            <Ligne titre="Confidentialité" vers="/confidentialite" />
             <Ligne titre="Se déconnecter" fin={
               <button type="button" onClick={() => void deconnecter()} title="Se déconnecter" aria-label="Se déconnecter" className="grid h-[34px] w-[34px] place-items-center rounded-pill border border-line text-ink-muted hover:text-ink">
                 <LogOut className="h-4 w-4" strokeWidth={1.7} aria-hidden />
@@ -70,7 +72,7 @@ export function Reglages() {
                 <Ligne key={o.outil} titre={OUTILS[o.outil].nom} sous={OUTILS[o.outil].detail} fin={
                   o.etat === 'relie'
                     ? <span title="Relié" aria-label="Relié" className="grid h-[30px] w-[30px] place-items-center rounded-pill bg-inset"><Check className="h-4 w-4" strokeWidth={2.4} aria-hidden /></span>
-                    : o.etat === 'envoye' ? <Etiquette ton="gris">Envoyé à l’agence</Etiquette>
+                    : !aRelierParLaMarque(o) ? <Etiquette ton="gris">Côté agence</Etiquette>
                     : <Etiquette ton="orange">À relier</Etiquette>
                 } />
               ))}

@@ -10,6 +10,13 @@ import { cn } from '../lib';
  * lignes séparées par un filet, des écarts en pastilles.
  */
 
+export function Monogramme() {
+  return <svg viewBox="0 0 840 820" aria-label="Pulse Media" role="img" className="pm-signe hidden h-6 w-6">
+    <svg viewBox="0 0 605 810" width="605" height="810" overflow="hidden"><path d={LOGO_LETTRES} fill="currentColor" /></svg>
+    <path d={LOGO_POINT} transform="translate(-5240 0)" className="fill-red" />
+  </svg>;
+}
+
 export function Logo({ className }: { className?: string }) {
   return (
     <svg viewBox={LOGO_VUE} className={cn('h-5 w-auto text-ink', className)} role="img" aria-label="Pulse Media">
@@ -60,12 +67,12 @@ export interface Chiffre { libelle: string; valeur: string; sous?: string; ecart
 export function Chiffres({ items }: { items: Chiffre[] }) {
   return (
     <div data-kpis="" role="region" aria-label="Chiffres clés" tabIndex={0}
-      className="grid min-w-0 max-w-full snap-x grid-flow-col auto-cols-[minmax(min(88%,202px),1fr)] gap-2.5 overflow-x-auto overscroll-x-contain pb-1 print:grid-flow-row print:grid-cols-3 print:overflow-visible">
+      className="grid min-w-0 max-w-full snap-x grid-flow-col auto-cols-[minmax(min(78%,182px),1fr)] gap-2.5 overflow-x-auto overscroll-x-contain pb-1 print:grid-flow-row print:grid-cols-3 print:overflow-visible">
       {items.map((c) => (
         <div key={c.libelle} className="min-w-0 snap-start rounded-card bg-paper px-4 py-3.5 last:snap-end">
-          <p className="text-sm text-ink-faint">{c.libelle}</p>
-          <div className="flex flex-wrap items-center gap-x-2.5">
-            <span className="break-words text-[clamp(22px,1.9vw,28px)] font-bold leading-tight tracking-[-0.02em] tabular-nums">{c.valeur}</span>
+          <p className="text-sm text-ink-muted">{c.libelle}</p>
+          <div className="flex flex-wrap items-center gap-x-1.5">
+            <span className="break-words text-[clamp(21px,1.65vw,26px)] font-bold leading-tight tracking-[-0.02em] tabular-nums">{c.valeur}</span>
             <Ecart valeur={c.ecart ?? null} inverse={c.inverse} />
           </div>
           {c.sous && <p className="text-sm text-ink-muted tabular-nums">{c.sous}</p>}
@@ -140,7 +147,7 @@ export function Titre({ titre, sous, action }: { titre: string; sous?: string; a
   return (
     <div className="flex flex-wrap items-end justify-between gap-3">
       <div className="min-w-0">
-        <h1 className="text-[clamp(28px,3.2vw,36px)] font-medium leading-tight tracking-[-0.02em]">{titre}</h1>
+        <h1 className="text-[clamp(24px,2.1vw,30px)] font-medium leading-tight tracking-[-0.02em]">{titre}</h1>
         {sous && <p className="mt-1 text-sm text-ink-faint">{sous}</p>}
       </div>
       {action}

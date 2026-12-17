@@ -68,6 +68,7 @@ const clients: Ligne[] = [
     adresse_facturation: null,
     email_facturation: null,
     taux_marge_brute: 0.62,
+    option_createurs: true,
   },
 ];
 
@@ -603,3 +604,25 @@ export function etatInitial() {
 }
 
 export type Etat = ReturnType<typeof etatInitial>;
+
+/**
+ * Une marque neuve, telle que le QG la crée depuis un lead gagné (« Passer
+ * en client ») : la fiche, les outils demandés, la facturation saisie, et
+ * aucune donnée encore (ni chiffres, ni créas, ni demandes). Sert à
+ * vérifier que chaque écran garde ses blocs avec leur ligne « Vide ».
+ * Maquette seulement : `?neuve` dans l'adresse.
+ */
+export function etatMarqueNeuve(): Etat {
+  const e = etatInitial();
+  const vider = <T,>(v: T): T => (Array.isArray(v) ? ([] as unknown as T) : v);
+  const tables = Object.fromEntries(Object.entries(e.tables).map(([k, v]) => [k, ['profiles', 'temps_forts'].includes(k) ? v : []])) as Record<string, Ligne[]>;
+  tables.clients = [{
+    ...clients[0], nom: 'Maison Alba', contact: 'Camille Roux', email: 'camille@example.com', site: 'maison-alba.example',
+    telephone: null, secteur: null, depuis: j(0), outils_demandes: ['shopify', 'meta'], raison_sociale: null, siret: null,
+  }];
+  return {
+    ...e, tables,
+    campagnes: vider(e.campagnes), videos: vider(e.videos), creas: vider(e.creas), briefs: vider(e.briefs),
+    selection: vider(e.selection), choix: vider(e.choix), suivi: vider(e.suivi), rapports: vider(e.rapports), engages: vider(e.engages),
+  };
+}

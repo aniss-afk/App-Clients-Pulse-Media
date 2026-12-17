@@ -1,6 +1,8 @@
+import { lienShopifySur } from './lienShopify';
 import type { OutilMarque, VueEnsemble } from './vue';
 
 export function aRelierParLaMarque(o: OutilMarque): boolean {
+  if (o.outil === 'shopify' && !lienShopifySur(o.lien)) return false;
   return !o.gere_agence && o.etat !== 'relie' && (o.etat === 'a_faire' || o.etat === 'plus_tard' || o.reconnecter === true);
 }
 

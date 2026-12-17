@@ -1,4 +1,5 @@
-import { FormEvent, useMemo, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
+import { FormEvent, useEffect, useMemo, useState } from 'react';
 import { useDonnees } from '../donnees';
 import { NOM_CANAL, envoyerDemande, repondreSuivi, type SuiviClient } from '../services/espaceClient';
 import { CHAMP, Bloc, Etiquette, Ligne, Lignes, Rangee, Titre, Vide } from '../ui/qg';
@@ -14,6 +15,13 @@ const ETAT_DEMANDE: Record<string, string> = { envoyee: 'Envoyée', prise_en_com
  */
 export function Suivi() {
   const { ca, metriques, creations, etapes, actions, campagnes, chargement, suivi, rapports, recharger, documents, demandes } = useDonnees();
+  const [params, setParams] = useSearchParams();
+  const demande = params.get('demande');
+  useEffect(() => {
+    if (!demande || chargement) return;
+    const id = requestAnimationFrame(() => { document.getElementById('demande')?.focus(); });
+    return () => cancelAnimationFrame(id);
+  }, [demande, chargement]);
   const produitDe = useMemo(() => new Map(campagnes.map((c) => [c.id, c.produit])), [campagnes]);
   const aujourdHui = new Date().toISOString().slice(0, 10);
 
@@ -37,19 +45,19 @@ export function Suivi() {
 
   return (
     <>
-      <Titre titre="Suivi" />
+      <Titre titre="Suivi" action={<button className="rounded-pill bg-ink px-4 py-2 text-sm text-paper" onClick={()=>{setParams({demande:'nouvelle'},{replace:true});document.getElementById('demande')?.focus();}}>Écrire à Pulse Media</button>} />
 
       {ouvertes.length > 0 && (
-        <Bloc titre="On attend votre réponse">
+        <Bloc titre="Votre réponse est attendue">
           <Lignes>{ouvertes.map((l) => <LigneSuivi key={`${l.type}-${l.id}`} ligne={l} onFait={recharger} />)}</Lignes>
         </Bloc>
       )}
 
       <Rangee>
-        {fait.length > 0 && <Bloc titre="Ce qu’on a fait">
+        {fait.length > 0 && <Bloc titre="Actions réalisées">
             <Lignes>{fait.slice(0, 12).map((l) => <Ligne key={l.cle} titre={l.titre} sous={l.sous || undefined} fin={dateCourte(l.date)} />)}</Lignes>
         </Bloc>}
-        {arrive.length > 0 && <Bloc titre="Ce qui arrive">
+        {arrive.length > 0 && <Bloc titre="Prochaines étapes">
             <Lignes>{arrive.map((e) => (
               <Ligne key={e.id} titre={e.titre} sous={e.campagneId ? produitDe.get(e.campagneId) : undefined}
                 fin={e.statut === 'en_cours' ? <span className="flex items-center gap-2"><Etiquette ton="noir">En cours</Etiquette>{dateCourte(e.date)}</span> : dateCourte(e.date)} />
@@ -95,7 +103,8 @@ export function Suivi() {
 }
 
 function Demandes({ demandes, onFait }: { demandes: { id: string; date: string; texte: string; statut: string; reponse: string | null }[]; onFait: () => Promise<void> }) {
-  const [texte, setTexte] = useState('');
+  const [params] = useSearchParams();
+  const [texte, setTexte] = useState(params.get('demande') === 'stock' ? 'Bonjour, je souhaite faire le point sur le stock de '+(params.get('article') ?? 'ce produit')+'. ' : '');
   const [envoi, setEnvoi] = useState(false);
   const [erreur, setErreur] = useState<string | null>(null);
   async function envoyer(e: FormEvent) {
@@ -144,7 +153,7 @@ function LigneSuivi({ ligne: l, onFait }: { ligne: SuiviClient; onFait: () => Pr
       {l.genre === 'a_valider' ? (
         <div className="flex flex-wrap items-center gap-2">
           <input value={motif} onChange={(e) => setMotif(e.target.value)} aria-label="Votre retour" placeholder="Votre retour, si quelque chose ne va pas" className={`${CHAMP} w-full min-w-0 py-1.5 sm:w-auto sm:flex-1`} />
-          <button type="button" disabled={envoi} className={`${bouton} border border-line`} onClick={() => void repondre('refuser')}>Demander une modification</button>
+          <button type="button" disabled={envoi || !motif.trim()} className={`${bouton} disabled:opacity-50 border border-line`} onClick={() => void repondre('refuser')}>Demander une modification</button>
           <button type="button" disabled={envoi} className={`${bouton} bg-ink text-paper`} onClick={() => void repondre('valider')}>Valider</button>
         </div>
       ) : l.genre === 'attente_marque' ? (
