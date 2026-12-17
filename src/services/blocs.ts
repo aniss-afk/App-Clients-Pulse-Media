@@ -1,4 +1,8 @@
-import type { VueEnsemble } from './vue';
+import type { OutilMarque, VueEnsemble } from './vue';
+
+export function aRelierParLaMarque(o: OutilMarque): boolean {
+  return !o.gere_agence && o.etat !== 'relie' && (o.etat === 'a_faire' || o.etat === 'plus_tard' || o.reconnecter === true);
+}
 
 /** La couverture distingue un zéro mesuré d'une source absente. */
 export function blocsDisponibles(vue: VueEnsemble | null) {

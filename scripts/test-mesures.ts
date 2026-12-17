@@ -1,4 +1,4 @@
-import { blocsDisponibles } from '../src/services/blocs';
+import { aRelierParLaMarque, blocsDisponibles } from '../src/services/blocs';
 import type { VueEnsemble } from '../src/services/vue';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
@@ -20,6 +20,15 @@ const caDe = (periode: Periode, montant = 100): CaJour[] => joursDePeriode(perio
 const pubDe = (periode: Periode, plateforme: Plateforme = 'meta', depense = 20): MetriqueJour[] => joursDePeriode(periode).map(date => ({date,plateforme,depense,impressions:100,clics:10,conversions:2,revenuAttribue:100}));
 let n=0;
 function test(titre: string, verifier: () => void) { verifier(); n++; console.log(`✓ ${titre}`); }
+
+test('Seuls les outils que la marque peut relier alimentent son accueil et son compteur', () => {
+  const outil = { outil: 'google', etat: 'a_faire', identifiant: null, reconnecter: true } as const;
+  assert.equal(aRelierParLaMarque({ ...outil, gere_agence: true }), false);
+  assert.equal(aRelierParLaMarque({ ...outil, etat: 'relie' }), false);
+  assert.equal(aRelierParLaMarque({ ...outil, etat: 'envoye', reconnecter: false }), false);
+  assert.equal(aRelierParLaMarque(outil), true);
+  assert.equal(aRelierParLaMarque({ ...outil, etat: 'plus_tard', reconnecter: false }), true);
+});
 
 const sansReleve = { jours_ca:0, ca:null, commandes:null, nouveaux_clients:null, depense:null };
 const vierge: VueEnsemble = {
