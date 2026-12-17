@@ -30,6 +30,10 @@ export function ServicesMarque({outil,relie,lien}:{outil:'google'|'shopify';reli
       <p className="mb-2 break-words text-ink-muted">{domaine}</p>
       <button className={bouton} type="button" disabled={attente} onClick={()=>void lancer()}>{lien?'Déjà installée ? Finaliser':'Autoriser la boutique'}</button>
     </>}
+    {(domaine || lien) && <details className="mt-2 text-ink-muted">
+      <summary className="cursor-pointer">Données et autorisations</summary>
+      <p className="mt-2">Shopify affiche les accès demandés avant validation. Selon votre contrat, Pulse Media peut aussi demander à modifier vos produits et vos stocks. La connexion seule ne modifie pas votre catalogue.</p>
+    </details>}
     {lien&&domaine&&<p className="mt-2 text-ink-muted">Installez Pulse Media dans Shopify. Revenez ici pour confirmer la boutique.</p>}
     <details className="mt-3 text-ink-muted">
       <summary className="cursor-pointer">L’agence demande un accès collaborateur ?</summary>

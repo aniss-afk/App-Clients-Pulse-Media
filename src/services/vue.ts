@@ -52,6 +52,7 @@ export interface OutilMarque {
   identifiant: string | null;
   derniere_sync?: string | null;
   reconnecter?: boolean;
+  gere_agence?: boolean;
   /** Shopify : le lien d'installation de l'app de la marque, préparé par l'agence. */
   lien?: string | null;
 }

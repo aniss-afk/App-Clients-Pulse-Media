@@ -1,4 +1,4 @@
-import { blocsDisponibles } from '../services/blocs';
+import { aRelierParLaMarque, blocsDisponibles } from '../services/blocs';
 import { VentesDuJour } from './VentesDuJour';
 import { useReleve } from '../services/useReleve';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -51,7 +51,7 @@ export function Accueil({ performances = false }: { performances?: boolean }) {
   const briefsAValider = briefs.filter((b) => b.statut === 'a_valider');
   const videosAValider = creations.filter((c) => c.statut === 'a_valider');
   const profilsATrancher = profils.filter((p) => p.etape === 'chez_client' && p.choix === null);
-  const outilsARelier = (outils ?? []).filter((o) => o.etat === 'a_faire' || o.etat === 'plus_tard' || o.reconnecter);
+  const outilsARelier = (outils ?? []).filter(aRelierParLaMarque);
 
   const alertes: Alerte[] = [
     ...(vue?.stock_faible ?? []).map((s) => ({

@@ -88,7 +88,7 @@ function LigneOutil({ o, ouvert, onOuvrir, onFait }: { o: OutilMarque; ouvert: b
 
   /* Shopify : la marque installe l'app préparée pour sa boutique ; sans lien, l'agence s'en occupe. */
   const lienShopify = o.outil === 'shopify' ? lienShopifySur(o.lien) : null;
-  const direct = (o.outil==='meta'||o.outil==='google') && import.meta.env.MODE!=='maquette' && o.etat!=='relie';
+  const direct = !o.gere_agence && (o.outil==='meta'||o.outil==='google') && import.meta.env.MODE!=='maquette' && o.etat!=='relie';
   async function connecter(){
     if(enCours || (o.outil!=='meta'&&o.outil!=='google'))return;
     setEnCours(true); setFaute(null);
@@ -97,6 +97,8 @@ function LigneOutil({ o, ouvert, onOuvrir, onFait }: { o: OutilMarque; ouvert: b
   }
   const etat = o.etat === 'relie'
     ? <span title="Relié" aria-label={`${def.nom} relié`} className="grid h-[34px] w-[34px] place-items-center rounded-pill bg-inset"><Check className="h-4 w-4" strokeWidth={2.4} aria-hidden /></span>
+    : o.gere_agence
+      ? <Etiquette ton="gris">À vérifier</Etiquette>
     : direct
       ? <button type="button" className="rounded-pill bg-ink px-3.5 py-2 text-sm text-paper disabled:opacity-60" onClick={()=>void connecter()} disabled={enCours}>{enCours?'Patientez…':o.reconnecter?'Reconnecter':'Connecter'}</button>
     : o.etat === 'envoye'
@@ -113,29 +115,32 @@ function LigneOutil({ o, ouvert, onOuvrir, onFait }: { o: OutilMarque; ouvert: b
         <span className="grid h-9 w-9 flex-none place-items-center rounded-[10px] bg-ink text-[13px] font-bold text-paper">{def.lettre}</span>
         <span className="min-w-0 flex-1">
           <span className="block font-medium">{def.nom}</span>
-          <span className="block break-words text-sm text-ink-muted">{o.outil === 'shopify' && o.etat !== 'relie' && !lienShopify ? 'Lien d’installation en préparation' : o.etat === 'envoye' && o.identifiant ? o.identifiant : def.detail}</span>
+          <span className="block break-words text-sm text-ink-muted">{o.gere_agence && o.etat !== 'relie' ? 'Pulse Media doit vérifier cette connexion.' : o.outil === 'shopify' && o.etat !== 'relie' && !lienShopify ? 'Lien d’installation en préparation' : o.etat === 'envoye' && o.identifiant ? o.identifiant : def.detail}</span>
         </span>
         <span className="flex flex-none items-center gap-2">
           {etat}
         </span>
       </div>
-      {o.etat==='relie' && (o.outil==='meta'||o.outil==='google') && o.identifiant &&
-        <p className="ml-12 mt-1 break-words text-sm text-ink-muted">{o.identifiant} · {o.derniere_sync
+      {o.etat==='relie' && (o.derniere_sync || o.identifiant) &&
+        <p className="ml-12 mt-1 break-words text-sm text-ink-muted">{o.identifiant && <>{o.identifiant} · </>}{o.derniere_sync
           ? 'Dernier relevé le '+new Date(o.derniere_sync).toLocaleString('fr-FR',{dateStyle:'short',timeStyle:'short'})
           : 'Premier relevé en attente'}</p>}
-      {import.meta.env.MODE!=='maquette'&&(o.outil==='google'||(o.outil==='shopify'&&o.etat!=='relie'))&&
+      {!o.gere_agence && import.meta.env.MODE!=='maquette'&&(o.outil==='google'||(o.outil==='shopify'&&o.etat!=='relie'))&&
         <ServicesMarque outil={o.outil} relie={o.etat==='relie'} lien={!!lienShopify}/>}
-      {o.etat==='relie' && o.outil==='meta' && o.identifiant && import.meta.env.MODE!=='maquette' &&
+      {!o.gere_agence && o.etat==='relie' && o.outil==='meta' && o.identifiant && import.meta.env.MODE!=='maquette' &&
         <div className="ml-12 mt-2 text-sm">
           <button type="button" className="rounded-pill border border-line bg-paper px-3.5 py-2 disabled:opacity-60"
             disabled={enCours} onClick={actualiserMeta}>{enCours?'Actualisation…':'Actualiser 90 jours'}</button>
           <p role="status" className="mt-1 text-ink-muted empty:hidden">{bilan}</p>
         </div>}
+      {direct && <p className="ml-12 mt-1 text-sm text-ink-muted">
+        Selon les droits accordés, Pulse Media peut gérer vos campagnes et leurs budgets. La connexion seule ne modifie aucune campagne.
+      </p>}
       {direct&&!ouvert && <div className="ml-12 mt-1 text-sm text-ink-muted">
         {o.etat==='envoye' ? 'Identifiant envoyé à l’agence' : <button disabled={enCours} type="button" className="underline underline-offset-2" onClick={onOuvrir}>Ou transmettre un identifiant à l’agence</button>}
         {faute&&<p role="alert" className="text-red-ink">{faute}</p>}
       </div>}
-      {ouvert && o.etat!=='relie' && (
+      {!o.gere_agence && ouvert && o.etat!=='relie' && (
         <form onSubmit={envoyer} className="mt-3 flex flex-wrap items-center gap-2 pl-12">
           {def.champ ? (
             <label className="min-w-[220px] flex-1">

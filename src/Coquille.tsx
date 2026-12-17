@@ -4,6 +4,7 @@ import { BarChart3, Settings2, Clapperboard, LayoutGrid, LogOut, Plug, Route, Us
 import { DonneesProvider, useDonnees } from './donnees';
 import { deconnecter } from './auth/supabase';
 import { useMoi } from './auth/Porte';
+import { aRelierParLaMarque } from './services/blocs';
 import { lireOutils } from './services/vue';
 import { Logo } from './ui/qg';
 import { Cloche } from './ui/Cloche';
@@ -26,7 +27,7 @@ function Menu() {
   const { creations, briefs, profils } = useDonnees();
   const [outilsAFaire, setOutilsAFaire] = useState(0);
   useEffect(() => {
-    lireOutils().then((l) => setOutilsAFaire(l.filter((o) => o.etat === 'a_faire' || o.etat === 'plus_tard').length)).catch(() => setOutilsAFaire(0));
+    lireOutils().then((l) => setOutilsAFaire(l.filter(aRelierParLaMarque).length)).catch(() => setOutilsAFaire(0));
   }, []);
 
   const aValider = creations.filter((c) => c.statut === 'a_valider').length + briefs.filter((b) => b.statut === 'a_valider').length;
