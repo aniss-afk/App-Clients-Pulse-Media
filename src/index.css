@@ -30,6 +30,11 @@
     overflow-x: hidden;
   }
 
+  /* Tiroir du menu ouvert (téléphone) : la page dessous ne défile pas. */
+  body:has(dialog[open]) {
+    overflow: hidden;
+  }
+
   h1, h2, h3 {
     letter-spacing: -0.02em;
     font-weight: 500;
@@ -49,4 +54,78 @@
     animation-duration: 0.01ms !important;
     transition-duration: 0.01ms !important;
   }
+}
+
+
+/* Le rail agrandi se superpose au contenu sans déplacer les graphiques. */
+.pm-main [data-kpis] { scrollbar-width: thin; }
+.pm-main [data-kpis]>div { display:flex; flex-direction:column; gap:4px; }
+.pm-main [data-kpis]>div>p:last-child {font-size:13px}
+.pm-main>section, .pm-main>div>section { min-width:0 }
+.pm-main section h2 { font-weight: 700; font-size: 17px; }
+.pm-main .pm-validation>div:nth-child(2)>div { align-items:center; flex-wrap:wrap; }
+.pm-main .pm-validation>div:nth-child(2)>div>span.flex-1 {min-width: min(185px,65%)}
+.pm-main .pm-validation>div:nth-child(2)>div>span:last-child { margin-left:auto;max-width:100%; }
+.pm-main .pm-validation>div:nth-child(2)>div>span:last-child>span {flex-wrap:wrap;justify-content:end}
+.pm-rail nav a { min-height:44px }
+.pm-main button:focus-visible, .pm-main a:focus-visible, .pm-rail a:focus-visible {outline:2px solid currentColor;outline-offset:3px}
+@media(min-width:768px) and (hover:hover) and (pointer:fine) {
+  .pm-rail:not(:hover,:focus-within) .pm-entete .pm-signe {display:block}
+  .pm-rail:not(:hover,:focus-within) .pm-entete {flex-direction:column;gap:14px}
+  .pm-rail:is(:hover,:focus-within) .pm-entete {min-height:92px;}
+  .pm-rail .pm-entete {min-height:92px;}
+  .pm-shell.grid { grid-template-columns: 72px minmax(0,1fr); }
+  .pm-rail { z-index:32; width:72px; }
+  .pm-rail:is(:hover,:focus-within) { width:238px; box-shadow: 12px 0 20px -10px rgb(0 0 0 / .09); }
+  .pm-rail:not(:hover,:focus-within) .pm-entete {padding-inline:0; justify-content:center}
+  .pm-rail:not(:hover,:focus-within) .pm-entete>svg:not(.pm-signe),
+  .pm-rail:not(:hover,:focus-within) .pm-entete+div>span+span,
+  .pm-rail:not(:hover,:focus-within) .pm-profil>a>span+span,
+  .pm-rail:not(:hover,:focus-within) .pm-profil>button {display:none}
+  .pm-rail:not(:hover,:focus-within) .pm-entete>div {margin-inline:auto}
+  .pm-rail:not(:hover,:focus-within) .pm-entete+div {justify-content:center; padding-inline:0}
+  .pm-rail:not(:hover,:focus-within) .pm-profil {padding-inline:0}
+  .pm-rail:not(:hover,:focus-within) nav a {position:relative; font-size:0; gap:0; color:transparent; justify-content:center}
+  .pm-rail:not(:hover,:focus-within) nav a:not([aria-current]) svg {color:var(--ink)}
+  .pm-rail:not(:hover,:focus-within) nav a>span:last-child {position:absolute; top:1px;right:1px; min-width:15px;line-height:15px;padding-inline:4px;font-size:10px}
+}
+@media(max-width:767px){
+  body:has(dialog[open]) {overflow:hidden}
+  .pm-main>div:first-child {align-items:center}
+  .pm-main>div:first-child select { max-width: 46vw }
+  .pm-main>div:first-child button,.pm-main>div:first-child a,.pm-main>div:first-child select {font-size:13px;min-height:40px}
+  .pm-main>div:first-child>div:last-child:not(:only-child) {gap:6px;max-width:100%}
+  .pm-main section {padding-inline:16px}
+  .pm-outil {flex-wrap:wrap}
+  .pm-outil>span:nth-child(2) {min-width:105px}
+  .pm-outil>span:last-child {margin-left:auto;max-width:100%}
+  .pm-validation button {min-height:40px}
+  .pm-main .pm-validation>div:nth-child(2)>div>span:last-child>span {gap:4px}
+  .pm-main .pm-validation>div:nth-child(2)>div>span:last-child>span>button {padding-inline:10px;font-size:12px}
+}
+
+.pm-main .text-ink-faint {color:var(--ink-2)}
+.pm-main .pm-validation .aspect-\[9\/16\] {max-width:48px}
+.pm-main [data-kpis] > div { min-height:104px; }
+.pm-main .pm-graphe { min-height:230px; flex:1 0 230px; max-height:430px; }
+.pm-main .pm-liste { gap:8px; }
+.pm-main .pm-liste a {padding-block:10px;}
+.pm-main .pm-liste a>svg:first-child {color:var(--ink-2);flex:none}
+.pm-main .pm-liste a:hover {background:var(--sunk);border-radius:8px}
+.pm-main .pm-liste a>span>span:last-child {line-height:1.35}
+@media(min-width:768px) and (hover:hover) and (pointer:fine) {
+  .pm-shell .pm-rail:not(:hover,:focus-within) nav a[aria-current] svg {color:var(--red)}
+  .pm-shell .pm-rail:not(:hover,:focus-within) nav a>span {pointer-events:none}
+}
+@media(max-width:767px){
+ .pm-main .pm-graphe {min-height:188px;flex-basis:188px}
+ .pm-main [data-kpis] {grid-auto-columns:minmax(46%,1fr)}
+ .pm-main [data-kpis] >div {padding:12px}
+ .pm-main [data-kpis] >div>div {gap:4px}
+ .pm-main .pm-table table,.pm-main .pm-table tbody,.pm-main .pm-table tbody tr {display:block}
+ .pm-main .pm-table table thead {position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+ .pm-main .pm-table tr {padding:8px 0}
+ .pm-main .pm-table tbody th {display:block;padding:2px 0 4px;font-weight:700}
+ .pm-main .pm-table td {display:flex;justify-content:space-between}
+ .pm-main .pm-table td::before {content:attr(data-titre);color:var(--ink-2)}
 }

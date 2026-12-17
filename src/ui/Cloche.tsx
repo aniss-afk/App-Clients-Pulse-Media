@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { Bell } from 'lucide-react';
 import { lireNotifications, marquerNotificationsLues, type Notification } from '../services/vue';
 import { cn } from '../lib';
+import { notificationsSelonOption } from '../services/optionCreateurs';
 
 /**
  * La cloche de l'espace marques : ce qui attend un retour, puis l'info
@@ -15,8 +16,9 @@ const QUAND = (iso: string) => {
   return j <= 0 ? 'Aujourd’hui' : j === 1 ? 'Hier' : new Date(iso).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' });
 };
 
-export function Cloche({ className }: { className?: string }) {
-  const [liste, setListe] = useState<Notification[]>([]);
+export function Cloche({ className, createurs = true }: { className?: string; createurs?: boolean }) {
+  const [toutes, setListe] = useState<Notification[]>([]);
+  const liste = notificationsSelonOption(toutes, createurs);
   const [ouvert, setOuvert] = useState(false);
   const [vuesALouverture, setVues] = useState<Set<string>>(new Set());
   const boite = useRef<HTMLDivElement>(null);
@@ -70,7 +72,7 @@ export function Cloche({ className }: { className?: string }) {
   return (
     <div ref={boite} className={cn('relative', className)}>
       <button type="button" onClick={basculer} aria-expanded={ouvert} aria-label={nonLues ? `Notifications, ${nonLues} non lue${nonLues > 1 ? 's' : ''}` : 'Notifications'} title="Notifications"
-        className={cn('relative grid h-9 w-9 place-items-center rounded-pill text-ink-muted hover:bg-paper hover:text-ink', ouvert && 'bg-paper text-ink')}>
+        className={cn('relative grid h-9 w-9 max-md:h-10 max-md:w-10 place-items-center rounded-pill text-ink-muted hover:bg-paper hover:text-ink', ouvert && 'bg-paper text-ink')}>
         <Bell className="h-[18px] w-[18px]" strokeWidth={1.7} aria-hidden />
         {nonLues > 0 && <span className="absolute -right-0.5 -top-0.5 min-w-[18px] rounded-pill bg-red px-1 text-center text-[11px] font-bold leading-[18px] text-paper tabular-nums">{nonLues > 9 ? '9+' : nonLues}</span>}
       </button>

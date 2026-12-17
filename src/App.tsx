@@ -1,4 +1,6 @@
+import type { ReactNode } from 'react';
 import { BrowserRouter, HashRouter, Navigate, Route, Routes } from 'react-router-dom';
+import { useDonnees } from './donnees';
 import { Porte } from './auth/Porte';
 import { Invitation } from './auth/Invitation';
 import { Coquille } from './Coquille';
@@ -9,6 +11,7 @@ import { Suivi } from './pages/Suivi';
 import { Createurs } from './pages/Createurs';
 import { Rapport } from './pages/Rapport';
 import { Reglages } from './pages/Reglages';
+import { Confidentialite } from './pages/Confidentialite';
 import { NouveauMotDePasse } from './auth/NouveauMotDePasse';
 
 /**
@@ -22,6 +25,13 @@ import { NouveauMotDePasse } from './auth/NouveauMotDePasse';
  */
 /* La maquette (`--mode maquette`) route par le hash : servie en fichiers statiques, elle s'ouvre depuis n'importe quelle adresse. */
 const Routeur = import.meta.env.MODE === 'maquette' ? HashRouter : BrowserRouter;
+
+/* La page Créateurs n'existe que pour une marque qui a l'option (réglée par l'agence) : sinon, retour à l'accueil. */
+function SiCreateurs({ children }: { children: ReactNode }) {
+  const { marque } = useDonnees();
+  if (!marque) return null;
+  return marque.optionCreateurs ? <>{children}</> : <Navigate to="/" replace />;
+}
 
 export function App() {
   return (
@@ -39,9 +49,10 @@ export function App() {
           <Route index element={<Accueil />} />
           <Route path="outils" element={<Outils />} />
           <Route path="creations" element={<Creations />} />
-          <Route path="createurs" element={<Createurs />} />
+          <Route path="createurs" element={<SiCreateurs><Createurs /></SiCreateurs>} />
           <Route path="suivi" element={<Suivi />} />
           <Route path="reglages" element={<Reglages />} />
+          <Route path="confidentialite" element={<Confidentialite />} />
           {/* Les anciennes adresses mènent là où leur contenu a été
               repris : un lien envoyé par email ne doit pas tomber sur
               une page morte. */}

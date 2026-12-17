@@ -24,6 +24,8 @@ export interface Marque {
   telephone: string;
   secteur: string;
   depuis: string;
+  /** L'option créateurs, réglée par l'agence : la page Créateurs et ses blocs. */
+  optionCreateurs: boolean;
 }
 
 export type Plateforme = 'meta' | 'google' | 'tiktok';

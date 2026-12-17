@@ -40,6 +40,7 @@ import {
   getMetriques,
   periodeGlissante,
 } from './services/espaceClient';
+import { selonOptionCreateurs } from './services/optionCreateurs';
 
 /**
  * Un seul chargement pour tout l'espace.
@@ -132,7 +133,10 @@ export function DonneesProvider({ children }: { children: ReactNode }) {
       if (r.status === 'fulfilled') lu[noms[i]] = r.value as unknown[];
       else { lu[noms[i]] = []; manques.push(NOMS_SOURCES[noms[i]]); }
     });
-    setEtat({ ...(lu as unknown as Omit<Donnees, 'periode' | 'setPeriode' | 'recharger' | 'marque' | 'manques' | 'chargement'>), marque: marque.value, manques, chargement: false });
+    /* Sans l'option créateurs (réglée par l'agence), rien de ce qui vient des créateurs n'entre dans l'espace. */
+    const parts = selonOptionCreateurs(lu as unknown as Omit<Donnees, 'periode' | 'setPeriode' | 'recharger' | 'marque' | 'manques' | 'chargement'>, marque.value.optionCreateurs);
+    const propresAuxCreateurs = ['createurs', 'profils', 'briefs', 'campagnes'].map((n) => NOMS_SOURCES[n]);
+    setEtat({ ...parts, marque: marque.value, manques: marque.value.optionCreateurs ? manques : manques.filter((m) => !propresAuxCreateurs.includes(m)), chargement: false });
     setErreur(null);
   }, []);
 

@@ -51,6 +51,17 @@ test('une boutique sans vente garde le zéro sans graphique vide', () => {
   assert.equal(b.courbe, false);
 });
 
+test('Shopify ne demande une action que pour un lien d’installation disponible et sûr', () => {
+  const outil = { outil: 'shopify', etat: 'a_faire', identifiant: null } as const;
+  for (const lien of [null, '', 'http://admin.shopify.com', 'https://shopify.com.example.org/', 'https://x@shopify.com']) {
+    assert.equal(aRelierParLaMarque({ ...outil, lien }), false);
+  }
+  const pret = { ...outil, lien: 'https://admin.shopify.com/store/demo' };
+  assert.equal(aRelierParLaMarque(pret), true);
+  assert.equal(aRelierParLaMarque({ ...pret, gere_agence: true }), false);
+  assert.equal(aRelierParLaMarque({ ...pret, etat: 'relie' }), false);
+});
+
 test('30 jours UTC terminés et précédent sans chevauchement, même aux changements d’heure',()=>{
   for (const maintenant of ['2026-03-29T00:15:00Z','2026-03-30T00:15:00Z','2026-10-25T00:15:00Z','2026-10-26T00:15:00Z','2026-11-11T23:45:00Z']) {
     const date=new Date(maintenant),courant=periodeGlissante(30,date),precedent=periodePrecedente(courant);

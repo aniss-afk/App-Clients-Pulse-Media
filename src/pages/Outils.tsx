@@ -1,3 +1,4 @@
+import { aRelierParLaMarque } from '../services/blocs';
 import { useReleve } from '../services/useReleve';
 import { FormEvent, useEffect, useState } from 'react';
 import { Check, Loader2 } from 'lucide-react';
@@ -12,22 +13,40 @@ import { ChoixRegie } from './ChoixRegie';
 export function Outils() {
   const { valeur: outils, erreur, relire } = useReleve(lireOutils);
 
+  const actions = (outils ?? []).filter(aRelierParLaMarque);
+  const relies = (outils ?? []).filter(o => o.etat === 'relie');
+  const agence = (outils ?? []).filter(o => o.etat !== 'relie' && !aRelierParLaMarque(o));
+  const actualiser = async () => {
+    await relire();
+    window.dispatchEvent(new Event('pulse:outils'));
+  };
   const [retour,afficher]=useState(lireRetour);
   useEffect(retirerRetour,[]);
+  useEffect(() => {
+    if (import.meta.env.MODE !== 'maquette') return;
+    const choix = (e:Event) => afficher({outil:(e as CustomEvent).detail,empreinte:'simulation',preuve:'simulation'});
+    window.addEventListener('demo:choix',choix);
+    return () => window.removeEventListener('demo:choix',choix);
+  },[]);
   const fermer=(message?:string)=>{
     sessionStorage.removeItem('pulse-regie-en-cours');
     afficher(message??null);
-    void relire();
+    void actualiser();
   };
   return (
     <>
-      <Titre titre="Vos outils" />
+      <Titre titre="Vos outils" sous={outils?.length ? relies.length+(relies.length===1 ? ' compte relié sur ' : ' comptes reliés sur ')+outils.length : undefined}
+        action={<button type="button" className="rounded-pill bg-paper px-4 py-2 text-sm" onClick={()=>void actualiser()}>Vérifier les accès</button>} />
       {typeof retour==='string' && <p role="alert" className="text-sm text-red-ink">{retour}</p>}
       {retour && typeof retour==='object'
         ? <ChoixRegie choix={retour} fermer={fermer}/>
         : <>
           {erreur && <p role="alert" className="text-sm text-red-ink">{erreur}</p>}
-          {outils?.length ? <Bloc titre="Comptes et accès"><ListeOutils outils={outils} onChange={relire} /></Bloc>
+          {outils?.length ? <>
+            {actions.length>0 && <Bloc titre="À connecter"><ListeOutils outils={actions} onChange={actualiser} /></Bloc>}
+            {agence.length>0 && <Bloc titre="En attente de Pulse Media"><ListeOutils outils={agence} onChange={actualiser} /></Bloc>}
+            {relies.length>0 && <Bloc titre="Comptes reliés"><ListeOutils outils={relies} onChange={actualiser} /></Bloc>}
+          </>
             : !erreur && <Vide>{outils ? 'Les comptes à relier apparaîtront ici dès que votre équipe les aura sélectionnés.' : 'Chargement…'}</Vide>}
         </>}
     </>
@@ -88,15 +107,18 @@ function LigneOutil({ o, ouvert, onOuvrir, onFait }: { o: OutilMarque; ouvert: b
 
   /* Shopify : la marque installe l'app préparée pour sa boutique ; sans lien, l'agence s'en occupe. */
   const lienShopify = o.outil === 'shopify' ? lienShopifySur(o.lien) : null;
-  const direct = !o.gere_agence && (o.outil==='meta'||o.outil==='google') && import.meta.env.MODE!=='maquette' && o.etat!=='relie';
+  const direct = !o.gere_agence && (o.outil==='meta'||o.outil==='google') && aRelierParLaMarque(o);
   async function connecter(){
     if(enCours || (o.outil!=='meta'&&o.outil!=='google'))return;
     setEnCours(true); setFaute(null);
+    if (import.meta.env.MODE === 'maquette') {
+      window.dispatchEvent(new CustomEvent('demo:choix',{detail:o.outil})); setEnCours(false);return;
+    }
     try { await autoriser(o.outil); }
     catch (e) {setFaute((e as Error).message);setEnCours(false);}
   }
   const etat = o.etat === 'relie'
-    ? <span title="Relié" aria-label={`${def.nom} relié`} className="grid h-[34px] w-[34px] place-items-center rounded-pill bg-inset"><Check className="h-4 w-4" strokeWidth={2.4} aria-hidden /></span>
+    ? <span title="Relié" aria-label={`${def.nom} relié`} className="flex items-center gap-1 text-sm font-medium text-vert"><Check size={15} strokeWidth={2.4} aria-hidden />Relié</span>
     : o.gere_agence
       ? <Etiquette ton="gris">À vérifier</Etiquette>
     : direct
@@ -111,7 +133,7 @@ function LigneOutil({ o, ouvert, onOuvrir, onFait }: { o: OutilMarque; ouvert: b
 
   return (
     <div className="py-3 first:pt-1">
-      <div className="flex items-center gap-3">
+      <div className="pm-outil flex items-center gap-3">
         <span className="grid h-9 w-9 flex-none place-items-center rounded-[10px] bg-ink text-[13px] font-bold text-paper">{def.lettre}</span>
         <span className="min-w-0 flex-1">
           <span className="block font-medium">{def.nom}</span>
@@ -121,7 +143,7 @@ function LigneOutil({ o, ouvert, onOuvrir, onFait }: { o: OutilMarque; ouvert: b
           {etat}
         </span>
       </div>
-      {o.etat==='relie' && (o.derniere_sync || o.identifiant) &&
+      {o.etat==='relie' &&
         <p className="ml-12 mt-1 break-words text-sm text-ink-muted">{o.identifiant && <>{o.identifiant} · </>}{o.derniere_sync
           ? 'Dernier relevé le '+new Date(o.derniere_sync).toLocaleString('fr-FR',{dateStyle:'short',timeStyle:'short'})
           : 'Premier relevé en attente'}</p>}

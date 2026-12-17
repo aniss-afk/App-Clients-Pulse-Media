@@ -37,7 +37,8 @@ export function vueEnsemble(t: Tables, jours: number) {
   const canaux = [
     ...regies,
     { canal: 'email', ca: Math.round(reste * 0.32), declare: null, depense: null },
-    { canal: 'createurs', ca: Math.round(reste * 0.12), declare: null, depense: null },
+    /* Une marque sans l'option créateurs n'a pas de vente de créateurs : son canal reste vide. */
+    { canal: 'createurs', ca: t.clients[0]?.option_createurs === false ? 0 : Math.round(reste * 0.12), declare: null, depense: null },
     { canal: 'naturel', ca: Math.round(reste * 0.46), declare: null, depense: null },
     { canal: 'non_identifie', ca: Math.round(reste * 0.1), declare: null, depense: null },
   ].filter((c) => c.ca > 0);
@@ -66,7 +67,8 @@ export function vueEnsemble(t: Tables, jours: number) {
     serie,
     premier_contact: { nouveaux, vus, canaux: parts.map(([canal, p]) => ({ canal, clients: Math.round(vus * p) })) },
     objectif: { mois, ca_objectif: obj ? n(obj.ca_objectif) || null : null, ca_mois: Math.round(caMois * 100) / 100, jour, jours_mois: joursMois },
-    stock_faible: [{ produit: 'Savon surgras 100 g', stock: 14, jours: 5 }],
+    /* Une marque neuve (`?neuve`) n'a pas de stock relevé. */
+    stock_faible: t.ca_jour?.length ? [{ produit: 'Savon surgras 100 g', stock: 14, jours: 5 }] : [],
   };
 }
 
@@ -75,7 +77,7 @@ const OUTILS = ['shopify', 'meta', 'google', 'tiktok', 'pinterest', 'klaviyo'];
 export function outilsEtat(client: Ligne, outils: Ligne[]) {
   return ((client.outils_demandes as string[]) ?? []).map((o) => {
     const m = outils.find((x) => x.outil === o);
-    return { outil: o, etat: m ? m.etat : 'a_faire', identifiant: m?.identifiant ?? null, lien: o === 'shopify' ? 'https://admin.shopify.com/oauth/install_custom_app?client_id=maquette' : null };
+    return { ...m, outil: o, etat: m ? m.etat : 'a_faire', identifiant: m?.identifiant ?? null, lien: null };
   });
 }
 

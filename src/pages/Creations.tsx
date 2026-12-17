@@ -1,5 +1,6 @@
+import { useSearchParams } from 'react-router-dom';
 import { useState } from 'react';
-import { X } from 'lucide-react';
+import { Check, FileText, X } from 'lucide-react';
 import { useDonnees } from '../donnees';
 import { Panneau, Texte } from '../ui/Panneau';
 import { BriefMarque, Creation, demanderRevision, refuserCrea, validerCreation } from '../services/espaceClient';
@@ -23,8 +24,13 @@ const ICONE = 'grid h-8 w-8 place-items-center rounded-pill border border-line t
 
 export function Creations() {
   const { creations, briefs, chargement, recharger } = useDonnees();
+  const [classement, classer] = useState(false);
   const [aRevoir, setARevoir] = useState<Creation | null>(null);
-  const [brief, setBrief] = useState<BriefMarque | null>(null);
+  const [params, setParams] = useSearchParams();
+  const brief = briefs.find(b => b.statut === 'a_valider' && b.campagneId === params.get('brief'));
+  const setBrief = (b: BriefMarque | null) => setParams(b ? {brief: b.campagneId} : {}, {replace: true});
+  const [confirmation, confirmer] = useState<Creation | null>(null);
+  const [message, annoncer] = useState('');
   const [enCours, setEnCours] = useState<string | null>(null);
   const [erreur, setErreur] = useState<string | null>(null);
 
@@ -39,20 +45,30 @@ export function Creations() {
   const vend = enLigne.filter((c) => c.ventes > 0).sort((a, b) => b.ventes - a.ventes).slice(0, 5);
 
   async function valider(c: Creation) {
+    if (enCours) return;
     setEnCours(c.id);
     setErreur(null);
     try {
       await validerCreation(c);
+      confirmer(null);
+      annoncer('« '+c.titre+' » validée. Votre décision a été transmise à Pulse Media.');
       await recharger();
     } catch (e) { setErreur((e as Error).message); } finally { setEnCours(null); }
   }
 
   return (
     <>
-      <Titre titre="Créations" />
+      <Titre titre="Créations" sous={attente.length + briefsAttente.length > 0 ? (attente.length + briefsAttente.length)+' à valider' : undefined} />
+      {message && <p role="status" className="text-sm text-vert">{message}</p>}
+      {confirmation && <Panneau titre="Valider cette création ?" sous={confirmation.titre} ouvert
+        onFermer={() => { if (!enCours) confirmer(null); }} onValider={() => void valider(confirmation)}
+        enCours={!!enCours} valider="Confirmer la validation">
+        <p>Votre accord sera transmis à Pulse Media. Vous pouvez encore revenir à la création pour demander une modification.</p>
+        {erreur && <p role="alert" className="text-red-ink">{erreur}</p>}
+      </Panneau>}
       {!erreur && !brief && !briefsAttente.length && !attente.length && !livrees.length && !enLigne.length &&
         <Vide>Vos briefs et créations apparaîtront ici dès que l’équipe vous les enverra.</Vide>}
-      {erreur && <p role="alert" className="text-sm text-red-ink">{erreur}</p>}
+      {erreur && !confirmation && <p role="alert" className="text-sm text-red-ink">{erreur}</p>}
 
       {brief && (
         <Bloc titre="Relire le brief" action={<button type="button" className={ICONE} onClick={() => setBrief(null)} aria-label="Fermer le brief" title="Fermer"><X className="h-4 w-4" aria-hidden /></button>}>
@@ -61,19 +77,19 @@ export function Creations() {
       )}
 
       <Rangee>
-        {briefsAttente.length + attente.length > 0 && <Bloc titre="À valider">
+        {briefsAttente.length + attente.length > 0 && <Bloc titre="À valider" className="pm-validation">
             <Lignes>
               {briefsAttente.map((b) => (
-                <Ligne key={b.campagneId} titre={`Brief · ${b.produit}`} sous={`Envoyé le ${dateCourte(b.envoyeLe)} · à valider avant le tournage`}
+                <Ligne key={b.campagneId} avant={<FileText size={22} className="mx-3 shrink-0 text-ink-muted" />} titre={`Brief · ${b.produit}`} sous={`Envoyé le ${dateCourte(b.envoyeLe)} · à valider avant le tournage`}
                   fin={<button type="button" className={`${BOUTON} bg-ink text-paper`} onClick={() => setBrief(brief?.campagneId === b.campagneId ? null : b)}>Relire</button>} />
               ))}
               {attente.map((c) => (
-                <Ligne key={c.id} titre={c.titre}
+                <Ligne key={c.id} avant={<VignetteCrea creation={c} className="w-12 shrink-0 rounded-lg" />} titre={c.titre}
                   sous={<>{[c.source === 'studio' ? 'Créa Pulse' : `Vidéo${c.createur ? ` de ${c.createur}` : ''}`, c.duree && c.duree !== '—' ? c.duree : null].filter(Boolean).join(' · ')}{' · '}
                     {c.source === 'studio' ? <VoirStudio creation={c} /> : <Voir fichier={c.fichier} lien={c.lien} titre={c.titre} />}</>}
                   fin={<span className="flex items-center gap-2">
-                    <button type="button" className={ICONE} onClick={() => setARevoir(c)} aria-label="Demander une reprise" title="Demander une reprise"><X className="h-4 w-4" aria-hidden /></button>
-                    <button type="button" disabled={enCours === c.id} className={`${BOUTON} bg-ink text-paper`} onClick={() => void valider(c)}>Valider</button>
+                    <button type="button" className={BOUTON+' border border-line'} onClick={() => { annoncer(''); setARevoir(c); }}>Demander une modification</button>
+                    <button type="button" disabled={!!enCours} className={BOUTON+' inline-flex items-center gap-1 bg-ink text-paper'} onClick={() => { annoncer(''); setErreur(null); confirmer(c); }}><Check size={14} />Valider</button>
                   </span>} />
               ))}
             </Lignes>
@@ -88,18 +104,23 @@ export function Creations() {
         </Bloc>}
       </Rangee>
 
-      {vend.length > 0 && <Bloc titre="Ce qui vend"><Grille creas={vend} ventes /></Bloc>}
+      {enLigne.length > 0 && <Bloc titre="Créations en ligne" action={vend.length > 0 &&
+        <div className="flex items-center rounded-pill bg-inset p-1 text-sm">
+          {[false,true].map(top => <button key={String(top)} type="button" aria-pressed={top === classement}
+            className={'rounded-pill px-3 py-1.5 '+(classement===top?'bg-paper font-medium':'text-ink-muted')}
+            onClick={()=>classer(top)}>{top?'Meilleures ventes':'Toutes ('+enLigne.length+')'}</button>)}
+        </div>}>
+        <Grille creas={classement && vend.length ? vend : enLigne} ventes={classement && !!vend.length} />
+      </Bloc>}
 
-      {enLigne.length > 0 && <Bloc titre="En ligne"><Grille creas={enLigne} /></Bloc>}
-
-      {aRevoir && <PanneauReprise creation={aRevoir} onFermer={() => setARevoir(null)} onFait={recharger} />}
+      {aRevoir && <PanneauReprise creation={aRevoir} onFermer={() => setARevoir(null)} onFait={async () => { annoncer('Votre retour a été transmis à Pulse Media.'); await recharger(); }} />}
     </>
   );
 }
 
 function Grille({ creas, ventes = false }: { creas: Creation[]; ventes?: boolean }) {
   return (
-    <div className="grid grid-cols-2 gap-3.5 sm:grid-cols-3 lg:grid-cols-5">
+    <div className="grid grid-cols-2 gap-3.5 sm:grid-cols-3 lg:grid-cols-5 xl:grid-cols-6">
       {creas.map((c) => (
         <div key={c.id} className="flex min-w-0 flex-col gap-1.5">
           <VignetteCrea creation={c} />
@@ -161,11 +182,11 @@ function PanneauReprise({
       {creation.source === 'studio' && (
         <label className="mb-4 flex items-center gap-2.5 text-sm">
           <input type="checkbox" checked={abandon} onChange={(e) => setAbandon(e.target.checked)} className="accent-[theme(colors.red)]" />
-          Je n&apos;en veux pas : pas de reprise
+          Refuser définitivement cette création
         </label>
       )}
       <Texte
-        label="Ce qui ne va pas"
+        label="Votre retour"
         valeur={motif}
         onChange={(v) => {
           setMotif(v);
