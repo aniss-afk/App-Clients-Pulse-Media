@@ -1,32 +1,18 @@
 import { useModules } from '../Modules';
-import { FormEvent, useMemo, useState } from 'react';
+import { FormEvent, useState } from 'react';
 import { useDonnees } from '../donnees';
-import { NOM_CANAL, envoyerDemande, repondreSuivi, type SuiviClient } from '../services/espaceClient';
-import { CHAMP, Bloc, Etiquette, Ligne, Lignes, Rangee, Titre, Vide } from '../ui/qg';
-import { dateCourte, euro, mois as libelleMois } from '../lib';
+import { envoyerDemande, repondreSuivi, type SuiviClient } from '../services/espaceClient';
+import { CHAMP, Bloc, Ligne, Lignes, Rangee } from '../ui/qg';
+import { dateCourte, mois as libelleMois } from '../lib';
 
 const NOM_DOCUMENT: Record<string, string> = { facture: 'Facture', contrat: 'Contrat', brief: 'Brief', rapport: 'Rapport' };
 const ETAT_DEMANDE: Record<string, string> = { envoyee: 'Envoyée', prise_en_compte: 'En cours', traitee: 'Traitée' };
 
-/**
- * Suivi : ce qu'on a fait, ce qui arrive, les rapports et les demandes
- * de la marque (maquette validée le 07/12). Le passé reste visible :
- * c'est lui qui rend le futur crédible.
- */
-export function Suivi() {
+/** Les rapports et pièces de la marque se retrouvent depuis les réglages. */
+export function DocumentsMarque() {
   const modules = useModules();
-  const { ca, metriques, creations, etapes, actions, campagnes, chargement, suivi, rapports, recharger, documents, demandes } = useDonnees();
-  const produitDe = useMemo(() => new Map(campagnes.map((c) => [c.id, c.produit])), [campagnes]);
+  const { ca, metriques, creations, chargement, rapports, documents } = useDonnees();
   const aujourdHui = new Date().toISOString().slice(0, 10);
-
-  const fait = useMemo(() => [
-    ...actions.map((a) => ({ cle: `a-${a.id}`, date: a.date, titre: a.action, sous: a.resultat ? `${NOM_CANAL[a.canal]} · ${a.resultat}` : NOM_CANAL[a.canal] })),
-    ...etapes.filter((e) => e.statut === 'fait').map((e) => ({ cle: `e-${e.id}`, date: e.date, titre: e.titre, sous: e.campagneId ? produitDe.get(e.campagneId) ?? '' : '' })),
-  ].filter((l) => l.date <= aujourdHui).sort((x, y) => (x.date < y.date ? 1 : -1)), [actions, etapes, produitDe, aujourdHui]);
-
-  const arrive = useMemo(() => etapes.filter((e) => e.statut !== 'fait')
-    .sort((x, y) => (x.date < y.date ? -1 : 1)), [etapes]);
-
   // Seuls les mois clos réellement couverts peuvent ouvrir un rapport.
   const moisRapports = [...new Set([
     ...ca.map(x => x.date.slice(0, 7)),
@@ -34,32 +20,8 @@ export function Suivi() {
     ...creations.flatMap(c => c.statut === 'en_ligne' && c.publieeLe ? [c.publieeLe.slice(0, 7)] : []),
   ])].filter(m => m < aujourdHui.slice(0, 7)).sort().reverse().slice(0, 6);
 
-  if (chargement) return <Vide>Chargement…</Vide>;
-  const ouvertes = suivi.filter((x) => x.statut === 'ouverte');
-
-  return (
-    <>
-      <Titre titre="Suivi" />
-
-      {ouvertes.length > 0 && (
-        <Bloc titre="On attend votre réponse">
-          <Lignes>{ouvertes.map((l) => <LigneSuivi key={`${l.type}-${l.id}`} ligne={l} onFait={recharger} />)}</Lignes>
-        </Bloc>
-      )}
-
-      <Rangee>
-        {fait.length > 0 && <Bloc titre="Ce qu’on a fait">
-            <Lignes>{fait.slice(0, 12).map((l) => <Ligne key={l.cle} titre={l.titre} sous={l.sous || undefined} fin={dateCourte(l.date)} />)}</Lignes>
-        </Bloc>}
-        {arrive.length > 0 && <Bloc titre="Ce qui arrive">
-            <Lignes>{arrive.map((e) => (
-              <Ligne key={e.id} titre={e.titre} sous={e.campagneId ? produitDe.get(e.campagneId) : undefined}
-                fin={e.statut === 'en_cours' ? <span className="flex items-center gap-2"><Etiquette ton="noir">En cours</Etiquette>{dateCourte(e.date)}</span> : dateCourte(e.date)} />
-            ))}</Lignes>
-        </Bloc>}
-      </Rangee>
-
-      <Rangee sens="droite">
+  if (chargement) return null;
+  return (<Rangee>
         {modules.rapports && moisRapports.length + rapports.length > 0 && <Bloc titre="Rapports mensuels">
             <Lignes>
               {moisRapports.map((m) => <Ligne key={m} titre={libelleMois(m).replace(/^./, (x) => x.toUpperCase())} sous="Ventes, pub, créations du mois" vers={`/rapports/${m}`} />)}
@@ -67,19 +29,6 @@ export function Suivi() {
                 <Ligne key={r.id} titre={`Rapport ${r.periode === 'hebdo' ? 'de la semaine' : 'du mois'} · ${dateCourte(r.debut)}`}
                   sous={r.contenu ? (r.contenu.length > 90 ? `${r.contenu.slice(0, 90).replace(/\s+\S*$/, '')}…` : r.contenu) : 'Document joint'}
                   fin={r.drive_url?.startsWith('https://') ? <a className="underline underline-offset-4" href={r.drive_url} target="_blank" rel="noopener noreferrer">Ouvrir</a> : undefined} />
-              ))}
-            </Lignes>
-        </Bloc>}
-        <Demandes demandes={demandes} onFait={recharger} />
-      </Rangee>
-
-      <Rangee>
-        {campagnes.length > 0 && <Bloc titre="Campagnes">
-            <Lignes>
-              {campagnes.slice().sort((a, b) => (a.debut < b.debut ? 1 : -1)).map((c) => (
-                <Ligne key={c.id} titre={c.produit}
-                  sous={`${c.createursEngages} créateur${c.createursEngages > 1 ? 's' : ''} · ${c.videosLivrees} / ${c.videosAttendues} vidéos${c.prixTtc !== null ? ` · ${euro(c.prixTtc)}` : ''}`}
-                  fin={`${dateCourte(c.debut)} → ${dateCourte(c.fin)}`} />
               ))}
             </Lignes>
         </Bloc>}
@@ -91,12 +40,11 @@ export function Suivi() {
               ))}
             </Lignes>
         </Bloc>}
-      </Rangee>
-    </>
+  </Rangee>
   );
 }
 
-function Demandes({ demandes, onFait }: { demandes: { id: string; date: string; texte: string; statut: string; reponse: string | null }[]; onFait: () => Promise<void> }) {
+export function Demandes({ demandes, onFait }: { demandes: { id: string; date: string; texte: string; statut: string; reponse: string | null }[]; onFait: () => Promise<void> }) {
   const [texte, setTexte] = useState('');
   const [envoi, setEnvoi] = useState(false);
   const [erreur, setErreur] = useState<string | null>(null);
@@ -125,7 +73,7 @@ function Demandes({ demandes, onFait }: { demandes: { id: string; date: string; 
   );
 }
 
-function LigneSuivi({ ligne: l, onFait }: { ligne: SuiviClient; onFait: () => Promise<void> }) {
+export function LigneSuivi({ ligne: l, onFait }: { ligne: SuiviClient; onFait: () => Promise<void> }) {
   const [motif, setMotif] = useState('');
   const [erreur, setErreur] = useState('');
   const [envoi, setEnvoi] = useState(false);

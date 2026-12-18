@@ -9,7 +9,8 @@
     "build:maquette": "vite build --mode maquette",
     "preview": "vite preview",
     "typecheck": "tsc -b --noEmit",
-    "test": "esbuild scripts/test-mesures.ts --bundle --packages=external --jsx=automatic --platform=node --format=esm --log-level=warning --outfile=node_modules/.cache/test-mesures.mjs && node node_modules/.cache/test-mesures.mjs && esbuild scripts/test-catalogue.ts --bundle --packages=external --platform=node --format=esm --log-level=warning --outfile=node_modules/.cache/test-catalogue.mjs && node node_modules/.cache/test-catalogue.mjs"
+    "test": "esbuild scripts/test-mesures.ts --bundle --packages=external --jsx=automatic --platform=node --format=esm --log-level=warning --outfile=node_modules/.cache/test-mesures.mjs && node node_modules/.cache/test-mesures.mjs && esbuild scripts/test-catalogue.ts --bundle --packages=external --platform=node --format=esm --log-level=warning --outfile=node_modules/.cache/test-catalogue.mjs && node node_modules/.cache/test-catalogue.mjs && npm run test:pilotage",
+    "test:pilotage": "esbuild scripts/test-accueil.ts scripts/test-trade-mesures.ts --bundle --packages=external --platform=node --format=esm --log-level=warning --outdir=node_modules/.cache/pilotage --out-extension:.js=.mjs && node node_modules/.cache/pilotage/test-accueil.mjs && node node_modules/.cache/pilotage/test-trade-mesures.mjs"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.115.0",

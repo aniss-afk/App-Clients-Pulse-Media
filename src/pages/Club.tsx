@@ -1,9 +1,10 @@
-import { useCallback } from 'react';
-import { Download } from 'lucide-react';
+import { useCallback, useState } from 'react';
+import { ChevronRight, Download } from 'lucide-react';
 import { supabase } from '../auth/supabase';
 import { useReleve } from '../services/useReleve';
 import { nombre } from '../lib';
-import { Bloc, Lignes, Vide } from '../ui/qg';
+import { Bloc } from '../ui/qg';
+import { Fenetre } from './FenetreAccueil';
 
 /**
  * Le Club de la marque (The Lucky Hand) : combien de fois la fenêtre Club
@@ -38,38 +39,44 @@ function exporter(c: Club) {
   URL.revokeObjectURL(a.href);
 }
 
-export function BlocClub({ jours }: { jours: number }) {
-  const lecture = useCallback(() => lireClub(jours), [jours]);
+export function BlocClub({ jours, debut, fin }: { jours: number; debut: string; fin: string }) {
+  // La RPC finit aujourd'hui à Paris. Récupérer aussi la veille et la marge de décalage UTC.
+  const lecture = useCallback(async () => {
+    const resultat = await lireClub(jours + 2);
+    return resultat && { jours, lignes: resultat.lignes.filter(l => l.jour >= debut && l.jour <= fin) };
+  }, [jours, debut, fin]);
   const { valeur: club, erreur } = useReleve(lecture);
-  if (!club && !erreur) return null;
-
-  const parEmplacement = EMPLACEMENTS.map(([k]) => {
-    const ls = club?.lignes.filter((l) => l.emplacement === k) ?? [];
+  const [detail, ouvrir] = useState(false);
+  if (!club || erreur) return null;
+  const parEmplacement = [...new Set(club.lignes.map(l => l.emplacement))].map(k => {
+    const ls = club.lignes.filter(l => l.emplacement === k);
     return { k, affichages: ls.reduce((s, l) => s + l.affichages, 0), inscriptions: ls.reduce((s, l) => s + l.inscriptions, 0) };
-  }).filter((e) => e.affichages > 0 || e.inscriptions > 0);
-  if (!erreur && !parEmplacement.length) return null;
+  }).filter(e => e.affichages > 0 || e.inscriptions > 0);
+  if (!parEmplacement.length) return null;
   const total = parEmplacement.reduce((s, e) => ({ affichages: s.affichages + e.affichages, inscriptions: s.inscriptions + e.inscriptions }), { affichages: 0, inscriptions: 0 });
-
-  return (
-    <Bloc titre="Club" action={club && club.lignes.length > 0 && (
-      <button type="button" onClick={() => exporter(club)} title="Exporter en CSV" aria-label="Exporter en CSV"
-        className="grid h-8 w-8 place-items-center rounded-pill border border-line bg-paper text-ink-muted hover:text-ink max-md:h-10 max-md:w-10">
-        <Download className="h-4 w-4" strokeWidth={1.7} aria-hidden />
-      </button>
-    )}>
-      {erreur ? <Vide>Lecture interrompue</Vide> : (
-        <Lignes>
-          <div className="grid grid-cols-[minmax(0,1fr)_repeat(3,minmax(0,5.5rem))] gap-2 pb-2 text-right text-sm text-ink-muted max-sm:grid-cols-[minmax(0,1fr)_repeat(3,minmax(0,4.2rem))]">
-            <span className="text-left">Emplacement</span><span>Affichages</span><span>Inscrits</span><span>Taux</span>
-          </div>
-          {[...parEmplacement.map((e) => ({ ...e, titre: nom(e.k), fort: false })), { k: 'total', ...total, titre: 'Total', fort: true }].map((e) => (
-            <div key={e.k} className={`grid grid-cols-[minmax(0,1fr)_repeat(3,minmax(0,5.5rem))] gap-2 py-3 text-right text-sm tabular-nums max-sm:grid-cols-[minmax(0,1fr)_repeat(3,minmax(0,4.2rem))] ${e.fort ? 'font-medium' : ''}`}>
-              <span className="text-left font-medium leading-snug">{e.titre}</span>
-              <span>{nombre(e.affichages)}</span><span>{nombre(e.inscriptions)}</span><span>{taux(e.affichages, e.inscriptions)}</span>
-            </div>
-          ))}
-        </Lignes>
-      )}
-    </Bloc>
-  );
+  return <Bloc titre="Club" className="pm-club" action={
+    <button className="pm-cercle" aria-label="Voir les inscriptions par emplacement" onClick={() => ouvrir(true)}>
+      <ChevronRight size={17} />
+    </button>
+  }>
+    <div className="pm-chiffres">
+      <div>Affichages<b>{nombre(total.affichages)}</b></div>
+      <div>Inscriptions<b>{nombre(total.inscriptions)}</b></div>
+      {total.affichages > 0 && <div>Taux<b>{taux(total.affichages, total.inscriptions)}</b></div>}
+    </div>
+    {detail && <Fenetre titre="Club par emplacement" fermer={() => ouvrir(false)}>
+      <div className="overflow-x-auto">
+        <table className="w-full text-right text-sm tabular-nums">
+          <thead className="text-ink-muted"><tr><th className="text-left">Emplacement</th><th>Affichages</th><th>Inscrits</th><th>Taux</th></tr></thead>
+          <tbody>{[...parEmplacement, { k: 'Total', ...total }].map(e =>
+            <tr key={e.k} className="border-t border-line last:font-medium">
+              <th scope="row" className="text-left py-2 pr-2 font-medium">{nom(e.k)}</th>
+              <td>{nombre(e.affichages)}</td><td>{nombre(e.inscriptions)}</td><td className="pl-2 whitespace-nowrap">{taux(e.affichages, e.inscriptions)}</td>
+            </tr>)}
+          </tbody>
+        </table>
+      </div>
+      <button className="text-sm mt-4 flex gap-2 items-center" onClick={() => exporter(club)}><Download size={16}/>Exporter en CSV</button>
+    </Fenetre>}
+  </Bloc>;
 }

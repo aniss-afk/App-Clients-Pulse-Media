@@ -1,3 +1,4 @@
+import { DocumentsMarque } from './Suivi';
 import { FormEvent, ReactNode, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Check, Loader2, LogOut, X } from 'lucide-react';
@@ -31,16 +32,17 @@ export function Reglages() {
 
   return (
     <>
-      <Titre titre="Réglages" />
+      <Titre titre="Réglages" action={<Link className="rounded-pill bg-ink px-4 py-2 text-sm text-paper" to="/reglages/outils">Vos outils</Link>} />
       {erreur && <p role="alert" className="rounded-box bg-red-pale px-4 py-2.5 text-sm text-red-ink">{erreur}</p>}
       <Rangee sens="gauche">
-        <Carte titre="Votre marque" profil={profil} cles={['nom', 'site', 'contact', 'telephone', 'taux_marge', 'objectif_mois']}>
+        <Carte titre="Votre marque" profil={profil} cles={['nom', 'site', 'contact', 'telephone', 'taux_marge', 'objectif_mois', 'budget_mois']}>
           <Champ libelle="Nom de la marque"><input {...champ('nom')} /></Champ>
           <Champ libelle="Site"><input {...champ('site', { inputMode: 'url' })} /></Champ>
           <Champ libelle="Contact principal"><input {...champ('contact')} /></Champ>
           <Champ libelle="Téléphone"><input {...champ('telephone', { inputMode: 'tel' })} /></Champ>
           <Champ libelle="Taux de marge brute (%)"><input {...champ('taux_marge', { inputMode: 'decimal', placeholder: 'ex. 60' })} /></Champ>
           <Champ libelle="Objectif de ventes du mois (€)"><input {...champ('objectif_mois', { inputMode: 'decimal', placeholder: 'ex. 25000' })} /></Champ>
+          <Champ libelle="Budget publicitaire du mois (€)"><input {...champ('budget_mois', { inputMode: 'decimal', placeholder: 'ex. 5000' })} /></Champ>
         </Carte>
         <Bloc titre="Compte">
           <Lignes>
@@ -64,7 +66,7 @@ export function Reglages() {
           <Champ libelle="Adresse de facturation" plein><input {...champ('adresse_facturation')} /></Champ>
           <Champ libelle="E-mail de facturation" plein><input {...champ('email_facturation', { type: 'email' })} /></Champ>
         </Carte>
-        {outils.length > 0 && <Bloc titre="Vos outils" action={<Link to="/outils" className="rounded-pill border border-line px-3.5 py-1.5 text-sm">Gérer</Link>}>
+        {outils.length > 0 && <Bloc titre="Comptes connectés et à relier">
             <Lignes>
               {outils.map((o) => (
                 <Ligne key={o.outil} titre={OUTILS[o.outil].nom} sous={OUTILS[o.outil].detail} fin={
@@ -78,6 +80,7 @@ export function Reglages() {
         </Bloc>}
       </Rangee>
       <Equipe />
+      <div id="documents"><DocumentsMarque /></div>
     </>
   );
 }

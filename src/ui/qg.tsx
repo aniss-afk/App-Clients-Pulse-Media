@@ -1,3 +1,4 @@
+import { BandeKPI } from './BandeKPI';
 import { ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
@@ -59,8 +60,7 @@ export interface Chiffre { libelle: string; valeur: string; sous?: string; ecart
 
 export function Chiffres({ items }: { items: Chiffre[] }) {
   return (
-    <div data-kpis="" role="region" aria-label="Chiffres clés" tabIndex={0}
-      className="grid min-w-0 max-w-full snap-x grid-flow-col auto-cols-[minmax(min(88%,202px),1fr)] gap-2.5 overflow-x-auto overscroll-x-contain pb-1 print:grid-flow-row print:grid-cols-3 print:overflow-visible">
+    <BandeKPI shared>
       {items.map((c) => (
         <div key={c.libelle} className="min-w-0 snap-start rounded-card bg-paper px-4 py-3.5 last:snap-end">
           <p className="text-sm text-ink-faint">{c.libelle}</p>
@@ -71,7 +71,7 @@ export function Chiffres({ items }: { items: Chiffre[] }) {
           {c.sous && <p className="text-sm text-ink-muted tabular-nums">{c.sous}</p>}
         </div>
       ))}
-    </div>
+    </BandeKPI>
   );
 }
 

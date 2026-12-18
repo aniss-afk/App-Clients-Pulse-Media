@@ -1,181 +1,196 @@
-import { useState } from 'react';
-import { X } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { ArrowLeft, ArrowUpRight, Check, ChevronLeft, ChevronRight, Send, X } from 'lucide-react';
 import { useDonnees } from '../donnees';
-import { Panneau, Texte } from '../ui/Panneau';
-import { BriefMarque, Creation, demanderRevision, refuserCrea, validerCreation } from '../services/espaceClient';
-import { compact, dateCourte, nombre } from '../lib';
-import { Voir } from '../ui/Video';
-import { VoirStudio } from '../ui/ApercuStudio';
+import { useModules } from '../Modules';
+import { type BriefMarque, type Creation, demanderRevision, refuserCrea, validerCreation } from '../services/espaceClient';
+import { lienVideoExterne } from '../services/lienVideo';
+import { dateCourte } from '../lib';
 import { BriefAValider } from '../ui/BriefAValider';
-import { VignetteCrea } from '../ui/VignetteCrea';
-import { Bloc, Etiquette, Ligne, Lignes, Rangee, Titre, Vide } from '../ui/qg';
+import { Bloc, Titre, Vide } from '../ui/qg';
+import { cleCreation, Etiquette, Media, Medias } from './Medias';
+import './creations.css';
 
-/**
- * Créations : ce qui attend la marque, ce qui a été livré ce mois-ci,
- * ce qui vend et ce qui est en ligne (maquette validée le 07/12).
- *
- * Chaque vidéo porte le prénom de qui l'a tournée : la marque paie ces
- * créateurs, et un post publié est public. S'arrêtent au portail :
- * l'e-mail, le téléphone, l'adresse, la commission.
- */
-const BOUTON = 'rounded-pill px-3.5 py-1.5 text-[13px] font-medium';
-const ICONE = 'grid h-8 w-8 place-items-center rounded-pill border border-line text-ink-muted hover:text-ink';
+type Decision = 'valider' | 'modifier' | 'refuser';
+type Reponse = Exclude<Decision, 'valider'>;
+type Apercu = { creation: Creation; action?: Reponse };
+const etats = { en_ligne: 'En ligne', a_valider: 'À valider', validee: 'Validée', a_revoir: 'Modification demandée', refusee: 'Refusée' };
+const reponses = { valider: 'Création validée', modifier: 'Modification demandée', refuser: 'Création refusée' };
+
+function Actions({ c, decision, dialogue, busy }: {
+  c: Creation; decision: (d: Decision) => void; dialogue?: boolean; busy: boolean;
+}) {
+  const refus = c.source === 'studio';
+  const non = refus ? 'Refuser' : 'Demander une modification';
+  const suffixe = dialogue ? '' : ' · ' + c.titre;
+  return <div className="cr-actions">
+    <button disabled={busy} className="cr-icon cr-no" title={non} aria-label={non + suffixe} onClick={() => decision(refus ? 'refuser' : 'modifier')}>
+      <X size={20} />
+    </button>
+    <button disabled={busy} className="cr-icon cr-yes" title="Valider" aria-label={'Valider' + suffixe} onClick={() => decision('valider')}>
+      <Check size={20} />
+    </button>
+  </div>;
+}
+
+function DecisionCrea({ choix, fermer, envoyer, erreur, busy }: {
+  choix: Apercu; fermer: () => void; envoyer: (action: Decision, commentaire?: string) => void; erreur: string; busy: boolean;
+}) {
+  const c = choix.creation;
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [action, choisir] = useState<Reponse | null>(choix.action ?? null);
+  const [texte, commenter] = useState('');
+  const [page, aller] = useState(0);
+  const [lie, lier] = useState<number | null>(null);
+  const total = Math.max(1, c.fichiers.length);
+  const lien = lienVideoExterne(c.lien);
+  const prefixe = total > 1 && lie !== null ? `Visuel ${lie + 1} sur ${total} · ` : '';
+  const motif = texte.trim();
+  const minimum = action === 'modifier' && motif.length < 5;
+  const tropLong = (prefixe + motif).length > 500;
+  const libelle = action === 'refuser' ? 'Confirmer le refus' : 'Envoyer la demande';
+  useEffect(() => {
+    const d = dialog.current!;
+    d.showModal();
+    return () => d.close();
+  }, []);
+  function retour() {
+    if (busy) return;
+    if (action) choisir(null);
+    else fermer();
+  }
+  return <dialog className="cr-dialog" ref={dialog} aria-label={c.titre}
+    onCancel={e => { e.preventDefault(); retour(); }}
+    onClick={e => { if (e.target === dialog.current && !busy && !action) fermer(); }}
+    onKeyDown={e => {
+      if (total <= 1 || busy || e.target instanceof HTMLTextAreaElement || e.target instanceof HTMLInputElement) return;
+      if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
+        e.preventDefault();
+        aller(i => Math.max(0, Math.min(total - 1, i + (e.key === 'ArrowRight' ? 1 : -1))));
+      }
+    }}>
+    <div className="cr-dialog-inner">
+      <div className="cr-preview">
+        <Media c={c} plein index={page} />
+        {total > 1 && <div className="cr-slides">
+          <button disabled={page === 0 || busy} aria-label="Visuel précédent" onClick={() => aller(page - 1)}><ChevronLeft size={17} /></button>
+          <span aria-live="polite">{page + 1} / {total}</span>
+          <button disabled={page === total - 1 || busy} aria-label="Visuel suivant" onClick={() => aller(page + 1)}><ChevronRight size={17} /></button>
+        </div>}
+      </div>
+      <div className="cr-side">
+        <div className="cr-top"><span className="cr-dates">{etats[c.statut]}</span>
+          <button className="cr-close" disabled={busy} aria-label="Fermer" onClick={fermer}><X size={17} /></button>
+        </div>
+        <div><h2>{c.titre}</h2><Etiquette c={c} /></div>
+        {!action && c.angle && <div className="cr-note"><strong>Pourquoi cette création ?</strong>{c.angle}</div>}
+        {!action && <div className="cr-dates">Reçue le {dateCourte(c.deposeLe)}{c.source === 'studio' ? ' · Pulse Media' : ''}</div>}
+        {!action && lien && c.fichier && <a className="text-sm underline" href={lien} target="_blank" rel="noopener noreferrer">Voir la publication</a>}
+        {erreur && <p role="alert">{erreur}</p>}
+        {!action && c.statut === 'a_valider' && <Actions c={c} busy={busy} dialogue decision={d => d === 'valider' ? envoyer(d) : choisir(d)} />}
+        {action && <div className="cr-edit">
+          <label htmlFor="cr-comment">{action === 'refuser' ? 'Motif du refus (facultatif)' : 'Modification souhaitée'}</label>
+          <textarea id="cr-comment" rows={3} maxLength={500} disabled={busy} value={texte} onChange={e => commenter(e.target.value)}
+            placeholder="Ex. Montrer la carte dès la première image." />
+          {c.source === 'studio' && <label className="cr-check">
+            <input type="checkbox" disabled={busy} checked={action === 'modifier'} onChange={e => choisir(e.target.checked ? 'modifier' : 'refuser')} />
+            Demander une nouvelle version
+          </label>}
+          {total > 1 && motif && <label className="cr-check">
+            <input type="checkbox" disabled={busy} checked={lie !== null} onChange={e => lier(e.target.checked ? page : null)} />
+            Associer le commentaire au visuel {(lie ?? page) + 1}
+          </label>}
+          {minimum && <p>Décrivez le changement en cinq caractères au moins.</p>}
+          {tropLong && <p role="alert">Limitez le commentaire à {500 - prefixe.length} caractères pour inclure le numéro du visuel.</p>}
+          <div className="cr-actions">
+            <button disabled={busy} className="cr-icon" title="Retour" aria-label="Retour" onClick={retour}><ArrowLeft size={18} /></button>
+            <button disabled={busy || minimum || tropLong} className={'cr-icon ' + (action === 'modifier' ? 'cr-yes' : 'cr-no confirm')}
+              title={libelle} aria-label={libelle} onClick={() => envoyer(action, motif ? prefixe + motif : '')}>
+              {action === 'modifier' ? <Send size={18} /> : <X size={20} />}
+            </button>
+          </div>
+        </div>}
+      </div>
+    </div>
+  </dialog>;
+}
 
 export function Creations() {
-  const { creations, briefs, chargement, recharger } = useDonnees();
-  const [aRevoir, setARevoir] = useState<Creation | null>(null);
-  const [brief, setBrief] = useState<BriefMarque | null>(null);
-  const [enCours, setEnCours] = useState<string | null>(null);
-  const [erreur, setErreur] = useState<string | null>(null);
+  const { creations, briefs, chargement, recharger, manques } = useDonnees();
+  const droits = useModules();
+  const [choix, choisir] = useState<Apercu | null>(null);
+  const [brief, relire] = useState<BriefMarque | null>(null);
+  const [busy, attendre] = useState(false);
+  const [avis, notifier] = useState('');
+  const [erreur, signaler] = useState('');
+  const verrou = useRef(false);
+  useEffect(() => {
+    if (!avis) return;
+    const t = setTimeout(() => notifier(''), 4400);
+    return () => clearTimeout(t);
+  }, [avis]);
+
+  function ouvrir(c: Creation, action?: Reponse) {
+    if (verrou.current) return;
+    signaler('');
+    choisir({ creation: c, action });
+  }
+
+  async function decider(c: Creation, action: Decision, commentaire = '') {
+    if (verrou.current || c.statut !== 'a_valider' || !(c.source === 'studio' ? droits.studio : droits.createurs)) return;
+    verrou.current = true;
+    attendre(true);
+    signaler('');
+    notifier('');
+    try {
+      if (action === 'valider') await validerCreation(c);
+      else if (action === 'modifier') await demanderRevision(c, commentaire);
+      else {
+        // La procédure exige un texte de 5 à 500 caractères même sans motif fourni.
+        const texte = !commentaire ? 'Refus sans commentaire.' : commentaire.length < 5 ? 'Refus · ' + commentaire : commentaire;
+        await refuserCrea(c, texte);
+      }
+      choisir(null);
+      notifier(reponses[action] + ' · ' + c.titre);
+      await recharger();
+    } catch (e) {
+      signaler((e as Error).message);
+    } finally {
+      verrou.current = false;
+      attendre(false);
+    }
+  }
 
   if (chargement) return <Vide>Chargement…</Vide>;
-
-  const briefsAttente = briefs.filter((b) => b.statut === 'a_valider');
-  const attente = creations.filter((c) => c.statut === 'a_valider');
-  const ceMois = new Date().toISOString().slice(0, 7);
-  const livrees = creations.filter((c) => c.statut !== 'a_valider' && c.deposeLe.slice(0, 7) === ceMois)
-    .sort((a, b) => (a.deposeLe < b.deposeLe ? 1 : -1));
-  const enLigne = creations.filter((c) => c.statut === 'en_ligne').sort((a, b) => b.vues - a.vues);
-  const vend = enLigne.filter((c) => c.ventes > 0).sort((a, b) => b.ventes - a.ventes).slice(0, 5);
-
-  async function valider(c: Creation) {
-    setEnCours(c.id);
-    setErreur(null);
-    try {
-      await validerCreation(c);
-      await recharger();
-    } catch (e) { setErreur((e as Error).message); } finally { setEnCours(null); }
-  }
-
-  return (
-    <>
-      <Titre titre="Créations" />
-      {!erreur && !brief && !briefsAttente.length && !attente.length && !livrees.length && !enLigne.length &&
+  const accessibles = creations.filter(c => c.source === 'studio' ? droits.studio : droits.createurs);
+  const aLire = droits.createurs ? briefs.filter(b => b.statut === 'a_valider') : [];
+  const attente = accessibles.filter(c => c.statut === 'a_valider');
+  const bibliotheque = accessibles.filter(c => c.statut === 'validee' || c.statut === 'en_ligne');
+  const aValider = attente.length + aLire.length;
+  return <>
+    <Titre titre="Créations" />
+    <div className="cr-page">
+      {avis && <div role="status" className="cr-toast"><Check size={17} />{avis}</div>}
+      {erreur && !choix && <p role="alert">{erreur}</p>}
+      {brief && <Bloc titre="Relire le brief" action={<button className="cr-close" aria-label="Fermer le brief" onClick={() => relire(null)}><X size={16} /></button>}>
+        <div className="-mx-5"><BriefAValider brief={brief} onFait={async () => { await recharger(); relire(null); }} /></div>
+      </Bloc>}
+      {aValider > 0 && <Bloc titre="À valider" className="cr-demandes">
+        {aLire.map(b => <button className="cr-brief" key={b.campagneId} onClick={() => relire(b)}>
+          Brief · {b.produit}<span>Relire <ArrowUpRight size={15} /></span>
+        </button>)}
+        {attente.map(c => <article key={cleCreation(c)} className="cr-card">
+          <button disabled={busy} className="cr-open" aria-label={'Agrandir · ' + c.titre} onClick={() => ouvrir(c)}>
+            <div className="cr-pic"><Media c={c} /><span className="cr-zoom"><ArrowUpRight size={15} /></span></div>
+            <div className="cr-info"><Etiquette c={c} /><h3>{c.titre}</h3>{c.angle && <span className="cr-reason">{c.angle}</span>}</div>
+          </button>
+          <Actions c={c} busy={busy} decision={d => d === 'valider' ? void decider(c, d) : ouvrir(c, d)} />
+        </article>)}
+      </Bloc>}
+      <Medias contenus={bibliotheque} ouvrir={ouvrir} />
+      {!aValider && !bibliotheque.length && !manques.includes('les créations') && !manques.includes('les briefs') &&
         <Vide>Vos briefs et créations apparaîtront ici dès que l’équipe vous les enverra.</Vide>}
-      {erreur && <p role="alert" className="text-sm text-red-ink">{erreur}</p>}
-
-      {brief && (
-        <Bloc titre="Relire le brief" action={<button type="button" className={ICONE} onClick={() => setBrief(null)} aria-label="Fermer le brief" title="Fermer"><X className="h-4 w-4" aria-hidden /></button>}>
-          <div className="-mx-5"><BriefAValider brief={brief} onFait={async () => { await recharger(); setBrief(null); }} /></div>
-        </Bloc>
-      )}
-
-      <Rangee>
-        {briefsAttente.length + attente.length > 0 && <Bloc titre="À valider">
-            <Lignes>
-              {briefsAttente.map((b) => (
-                <Ligne key={b.campagneId} titre={`Brief · ${b.produit}`} sous={`Envoyé le ${dateCourte(b.envoyeLe)} · à valider avant le tournage`}
-                  fin={<button type="button" className={`${BOUTON} bg-ink text-paper`} onClick={() => setBrief(brief?.campagneId === b.campagneId ? null : b)}>Relire</button>} />
-              ))}
-              {attente.map((c) => (
-                <Ligne key={c.id} titre={c.titre}
-                  sous={<>{[c.source === 'studio' ? 'Créa Pulse' : `Vidéo${c.createur ? ` de ${c.createur}` : ''}`, c.duree && c.duree !== '—' ? c.duree : null].filter(Boolean).join(' · ')}{' · '}
-                    {c.source === 'studio' ? <VoirStudio creation={c} /> : <Voir fichier={c.fichier} lien={c.lien} titre={c.titre} />}</>}
-                  fin={<span className="flex items-center gap-2">
-                    <button type="button" className={ICONE} onClick={() => setARevoir(c)} aria-label="Demander une reprise" title="Demander une reprise"><X className="h-4 w-4" aria-hidden /></button>
-                    <button type="button" disabled={enCours === c.id} className={`${BOUTON} bg-ink text-paper`} onClick={() => void valider(c)}>Valider</button>
-                  </span>} />
-              ))}
-            </Lignes>
-        </Bloc>}
-        {livrees.length > 0 && <Bloc titre="Livrées ce mois">
-            <Lignes>
-              {livrees.map((c) => (
-                <Ligne key={c.id} titre={c.titre} sous={c.motif ? `${c.statut === 'refusee' ? 'Refusée' : 'Reprise demandée'} : ${c.motif}` : c.createur ?? 'Pulse'}
-                  fin={c.statut === 'a_revoir' ? <Etiquette ton="orange">Reprise</Etiquette> : c.statut === 'refusee' ? <Etiquette ton="rouge">Refusée</Etiquette> : dateCourte(c.deposeLe)} />
-              ))}
-            </Lignes>
-        </Bloc>}
-      </Rangee>
-
-      {vend.length > 0 && <Bloc titre="Ce qui vend"><Grille creas={vend} ventes /></Bloc>}
-
-      {enLigne.length > 0 && <Bloc titre="En ligne"><Grille creas={enLigne} /></Bloc>}
-
-      {aRevoir && <PanneauReprise creation={aRevoir} onFermer={() => setARevoir(null)} onFait={recharger} />}
-    </>
-  );
-}
-
-function Grille({ creas, ventes = false }: { creas: Creation[]; ventes?: boolean }) {
-  return (
-    <div className="grid grid-cols-2 gap-3.5 sm:grid-cols-3 lg:grid-cols-5">
-      {creas.map((c) => (
-        <div key={c.id} className="flex min-w-0 flex-col gap-1.5">
-          <VignetteCrea creation={c} />
-          <p className="mt-0.5 text-sm font-medium leading-snug">{c.titre}</p>
-          {ventes && <p className="text-[13px] tabular-nums"><b className="font-medium">{nombre(c.ventes)} vente{c.ventes > 1 ? 's' : ''}</b></p>}
-          <p className="text-[13px] text-ink-faint tabular-nums">
-            {c.vues ? `${compact(c.vues)} vues` : 'Pas encore relevé'}{` · ${c.createur ?? 'Pulse'}`}
-          </p>
-          {c.publieeLe && c.lien && <a href={c.lien} target="_blank" rel="noreferrer" className="text-[13px] text-ink-muted underline underline-offset-4">Voir le post</a>}
-        </div>
-      ))}
+      {choix && <DecisionCrea choix={choix} busy={busy} erreur={erreur} fermer={() => { choisir(null); signaler(''); }}
+        envoyer={(d, note) => void decider(choix.creation, d, note)} />}
     </div>
-  );
-}
-
-function PanneauReprise({
-  creation,
-  onFermer,
-  onFait,
-}: {
-  creation: Creation;
-  onFermer: () => void;
-  onFait: () => Promise<void>;
-}) {
-  const [motif, setMotif] = useState('');
-  const [faute, setFaute] = useState('');
-  const [enCours, setEnCours] = useState(false);
-  /* Une créa de l'agence peut aussi être abandonnée : pas de reprise. */
-  const [abandon, setAbandon] = useState(false);
-
-  async function valider() {
-    /* Sans motif, la vidéo revient à l'identique et on a perdu trois
-       jours. C'est la seule contrainte de cet écran. */
-    if (motif.trim().length < 5) {
-      setFaute('Dites ce qui ne va pas, même en une ligne.');
-      return;
-    }
-    setEnCours(true);
-    try {
-      if (abandon) await refuserCrea(creation, motif.trim());
-      else await demanderRevision(creation, motif.trim());
-      await onFait();
-      onFermer();
-    } catch(e) { setFaute((e as Error).message); } finally {
-      setEnCours(false);
-    }
-  }
-
-  return (
-    <Panneau
-      titre="Demander une reprise"
-      sous={creation.titre}
-      ouvert
-      onFermer={onFermer}
-      onValider={valider}
-      valider={abandon ? 'Refuser la créa' : 'Envoyer la demande'}
-      enCours={enCours}
-    >
-      {creation.source === 'studio' && (
-        <label className="mb-4 flex items-center gap-2.5 text-sm">
-          <input type="checkbox" checked={abandon} onChange={(e) => setAbandon(e.target.checked)} className="accent-[theme(colors.red)]" />
-          Je n&apos;en veux pas : pas de reprise
-        </label>
-      )}
-      <Texte
-        label="Ce qui ne va pas"
-        valeur={motif}
-        onChange={(v) => {
-          setMotif(v);
-          setFaute('');
-        }}
-        lignes={5}
-        placeholder="Le prix affiché à l'écran n'est plus le bon."
-        faute={faute}
-        aide="Transmis tel quel à l'équipe qui la produit."
-      />
-    </Panneau>
-  );
+  </>;
 }

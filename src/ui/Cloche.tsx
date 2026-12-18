@@ -57,7 +57,7 @@ export function Cloche({ className }: { className?: string }) {
       <ul className="m-0 list-none p-0">
         {l.map((n) => (
           <li key={n.id}>
-            <Link to={n.lien} onClick={() => setOuvert(false)} className="flex items-start gap-2.5 px-4 py-2.5 hover:bg-inset">
+            <Link to={n.lien==='/suivi' ? (n.type==='rapport'?'/reglages#documents':'/?actions=1') : n.lien} onClick={() => setOuvert(false)} className="flex items-start gap-2.5 px-4 py-2.5 hover:bg-inset">
               <span aria-hidden className={cn('mt-[7px] h-2 w-2 flex-none rounded-pill', vuesALouverture.has(n.id) ? 'bg-red' : 'bg-transparent')} />
               <span className="min-w-0 flex-1">
                 <span className="block text-sm leading-snug">{n.titre}</span>

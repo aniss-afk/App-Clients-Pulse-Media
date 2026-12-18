@@ -1,7 +1,7 @@
 import { notificationCreateurs } from './optionCreateurs';
 
 export const aucun = {
-  createurs: false, studio: false, rapports: false,
+  createurs: false, studio: false, rapports: false, cro: false,
   club: false, multimarque: false, rachats: false,
 };
 export type Droits = typeof aucun;
@@ -18,7 +18,7 @@ export function visible(d: Droits, chemin: string) {
     case 'createurs': return d.createurs;
     case 'creations': return d.createurs || d.studio;
     case 'rapports': return d.rapports;
-    case 'portefeuille': return d.multimarque;
+    case 'portefeuille': return d.multimarque && (!/^\/portefeuille\/boutique\/dossiers(?:[/?#]|$)/i.test(chemin) || d.rachats);
     case 'rachats': return d.rachats;
     default: return true;
   }

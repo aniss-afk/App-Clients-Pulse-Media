@@ -6,7 +6,7 @@ import { Coquille } from './Coquille';
 import { Accueil } from './pages/Accueil';
 import { Outils } from './pages/Outils';
 import { Creations } from './pages/Creations';
-import { Suivi } from './pages/Suivi';
+import { Performances } from './pages/Performances';
 import { Createurs } from './pages/Createurs';
 import { Rapport } from './pages/Rapport';
 import { Reglages } from './pages/Reglages';
@@ -42,18 +42,21 @@ export function App() {
           <Route path="portefeuille/ensemble/performance" element={null} />
           <Route path="portefeuille/boutique" element={null} />
           <Route path="portefeuille/boutique/performance" element={null} />
+          <Route path="portefeuille/boutique/dossiers" element={null} />
+          {/* Conserver /outils pour les retours OAuth qui portent un fragment. */}
           <Route path="outils" element={<Outils />} />
+          <Route path="reglages/outils" element={<Outils />} />
           <Route path="creations" element={<SiModule chemin="/creations"><Creations /></SiModule>} />
           <Route path="createurs" element={<SiModule chemin="/createurs"><Createurs /></SiModule>} />
-          <Route path="suivi" element={<Suivi />} />
+          <Route path="suivi" element={<Navigate to="/" replace />} />
           <Route path="reglages" element={<Reglages />} />
           {/* Les anciennes adresses mènent là où leur contenu a été
               repris : un lien envoyé par email ne doit pas tomber sur
               une page morte. */}
-          <Route path="performance" element={<Accueil performances />} />
-          <Route path="rapports" element={<Navigate to="/" replace />} />
-          <Route path="journal" element={<Navigate to="/suivi" replace />} />
-          <Route path="roadmap" element={<Navigate to="/suivi" replace />} />
+          <Route path="performance" element={<Performances />} />
+          <Route path="rapports" element={<Navigate to="/reglages#documents" replace />} />
+          <Route path="journal" element={<Navigate to="/" replace />} />
+          <Route path="roadmap" element={<Navigate to="/" replace />} />
         </Route>
         <Route path="*" element={<Navigate to="/" replace />} />
         </Routes></Modules></Porte>} />
