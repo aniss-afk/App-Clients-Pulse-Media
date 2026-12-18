@@ -1,0 +1,124 @@
+import { useCallback } from 'react';
+import { Link, Navigate, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
+import { ArrowUpRight, ChevronDown, RefreshCw } from 'lucide-react';
+import { supabase } from '../auth/supabase';
+import { useReleve } from '../services/useReleve';
+import { decalage, mesures, type Groupe } from '../services/portefeuille';
+import { GraphiqueDepenseCa } from '../ui/Graphique';
+import { euro, nombre } from '../lib';
+import { Bloc, Chiffres, Titre } from '../ui/qg';
+
+export function usePortefeuille() {
+  const { pathname } = useLocation();
+  const secondaire = pathname.startsWith('/portefeuille/');
+  const lire = useCallback(async () => {
+    const { data, error } = await supabase.rpc('mon_portefeuille_marques', { p_detail: secondaire });
+    if (error) throw new Error('Lecture indisponible');
+    const groupe = data as Groupe | null;
+    if (!groupe || groupe.marques.length !== 2) return false as const;
+    return groupe;
+  }, [secondaire]);
+  const { valeur, erreur, relire } = useReleve(lire);
+  return { groupe: erreur ? null : valeur, erreur, relire, secondaire };
+}
+
+const debut = '/portefeuille/';
+const scopes = ['/', debut + 'boutique', debut + 'ensemble'];
+const format = (iso: string) => new Date(iso + 'T12:00:00Z').toLocaleDateString('fr-FR', { day: 'numeric', month: 'short', timeZone: 'UTC' });
+const prix = (n: number | null) => n === null ? '—' : euro(n);
+const quantite = (n: number | null) => n === null ? '—' : nombre(n);
+const heure = (iso: string) => new Date(iso).toLocaleString('fr-FR', { day:'numeric', month:'short', hour:'2-digit', minute:'2-digit', timeZone:'Europe/Paris' });
+
+export function ChoixMarque({ groupe }: { groupe: Groupe }) {
+  const navigate = useNavigate();
+  const { pathname, search } = useLocation();
+  const page = pathname.endsWith('/performance') ? 'performance' : '';
+  const periode = new URLSearchParams(search).get('periode');
+  const lien = (base: string) => base + (page ? (base === '/' ? '' : '/') + page : '') +
+    (periode && /^(7|28|30|90|mois)$/.test(periode) ? '?periode=' + periode : '');
+  const active = scopes.slice(1).find(p => pathname.startsWith(p)) ?? '/';
+  return (
+    <label className="relative ml-auto flex min-w-0 max-w-full items-center rounded-box border border-line bg-paper text-sm font-medium md:mb-2.5 md:ml-0">
+      <select aria-label="Marque affichée" value={active} onChange={e => navigate(lien(e.target.value))}
+        className="min-h-11 w-full min-w-0 cursor-pointer appearance-none rounded-box bg-transparent pl-3 pr-9 text-ink">
+        {scopes.map((p,i) => <option key={p} value={p}>{groupe.marques[i]?.nom ?? 'Les deux marques'}</option>)}
+      </select>
+      <ChevronDown className="pointer-events-none absolute right-3 h-4 w-4 text-ink-muted" aria-hidden />
+    </label>
+  );
+}
+
+export function Portefeuille({ etat }: { etat: ReturnType<typeof usePortefeuille> }) {
+  const { pathname } = useLocation();
+  const [params, setParams] = useSearchParams();
+  const { groupe, erreur, relire } = etat;
+  const detail = pathname.endsWith('/performance');
+  if (erreur) return <button className="self-start" onClick={() => void relire()}>Lecture interrompue · Réessayer</button>;
+  if (groupe === false) return <Navigate to="/" replace />;
+  if (!groupe || !groupe.marques.every(m => Array.isArray(m.jours))) return <p role="status">Chargement…</p>;
+  const ensemble = pathname.startsWith(scopes[2]);
+  const selection = ensemble ? groupe.marques : groupe.marques.slice(1);
+  const fin = decalage(groupe.date, -1);
+  const choix = ['7', '28', '30', '90', 'mois'].find(p => p === params.get('periode')) ?? '28';
+  const duree = choix === 'mois' ? Number(fin.slice(-2)) : Number(choix);
+  const bilan = mesures(selection, fin, duree);
+  const communs = new Set(bilan.lignes.filter(j => j.ca !== null && j.commandes !== null).map(j => j.date));
+  const jour = mesures(selection, groupe.date, 1, true);
+  const lien = (p: string) => p + (detail ? (p === '/' ? '' : '/') + 'performance' : '') + '?periode=' + choix;
+  const nom = ensemble ? 'Les deux marques' : selection[0].nom;
+  const couverture = bilan.nb + '/' + duree + (ensemble ? ' jours communs' : ' jours relevés');
+  const indicateurs = [
+    { libelle: 'Chiffre d’affaires', valeur: prix(bilan.ca), sous: couverture },
+    { libelle: 'Commandes', valeur: quantite(bilan.commandes) },
+    { libelle: 'Panier moyen', valeur: prix(bilan.panier) },
+    ...(bilan.joursPub ? [{ libelle: 'Dépenses publicitaires', valeur: prix(bilan.depense), sous: bilan.joursPub + '/' + duree + ' jours relevés' }] : []),
+  ];
+  return <>
+    <Titre titre={detail ? 'Performances' : nom}
+      sous={(detail ? nom + ' · ' : '') + format(bilan.lignes[0].date) + ' – ' + format(fin) + ' ' + fin.slice(0,4)}
+      action={<div className="flex items-center gap-2">
+        <select aria-label="Période" className="min-h-10 rounded-box border border-line bg-paper px-3 text-sm" value={choix}
+          onChange={e => setParams({periode:e.target.value},{replace:true})}>
+          {['7','28','30','90'].map(j => <option key={j} value={j}>{j} derniers jours</option>)}
+          <option value="mois">Mois du dernier relevé</option>
+        </select>
+        <button className="grid h-10 w-10 place-items-center rounded-box bg-paper" aria-label="Actualiser les résultats" onClick={() => void relire()}><RefreshCw className="h-4 w-4" /></button>
+      </div>} />
+    {bilan.nb || bilan.joursPub ? <Chiffres items={indicateurs} /> :
+      <p className="text-sm text-ink-muted">{ensemble ? 'Aucune journée commune sur cette période.' : 'Vos résultats apparaîtront dès le premier relevé.'}</p>}
+    {ensemble && bilan.nb < duree && <p className="text-sm text-ink-muted">Le total des ventes inclut uniquement les jours renseignés pour les deux boutiques. Le détail de chaque boutique porte sur ces mêmes jours.</p>}
+    <div className="grid gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
+      <Bloc titre={ensemble ? 'Par boutique' : 'Boutique Shopify'}>
+        {selection.map((m,i) => {
+          const b = mesures([{ ...m, jours: m.jours.filter(j => communs.has(j.date)) }], fin, duree);
+          const contenu = <>
+            <span className="min-w-0"><span className="flex items-center gap-1 font-medium">{m.nom}{ensemble && <ArrowUpRight className="h-4 w-4" />}</span>
+              <span className="block text-xs text-ink-muted">{b.nb}/{duree} jours · {m.sync ? 'Mise à jour le ' + heure(m.sync) : 'Synchronisation à vérifier'}</span>
+            </span>
+            <span className="text-right tabular-nums"><strong>{prix(b.ca)}</strong><span className="block text-xs text-ink-muted">{b.commandes == null ? 'En attente' : quantite(b.commandes) + (b.commandes===1?' commande':' commandes')}</span></span>
+          </>;
+          const style = 'flex flex-wrap items-center justify-between gap-2 border-t border-line py-3';
+          return ensemble ? <Link className={style} key={i} to={lien(scopes[i])}>{contenu}</Link> : <div key={i} className={style}>{contenu}</div>;
+        })}
+      </Bloc>
+      <Bloc titre="Aujourd’hui">
+        {jour.nb ? <><div className="text-2xl font-bold tabular-nums">{prix(jour.ca)}</div>
+          <div className="text-sm text-ink-muted">{quantite(jour.commandes)} commande{jour.commandes===1?'':'s'} · Provisoire</div></>
+          : <p className="text-sm text-ink-muted">Le relevé du jour est en attente.</p>}
+      </Bloc>
+    </div>
+    {bilan.lignes.some(j => j.ca || j.depense) && <Bloc titre="Évolution des ventes">
+      <GraphiqueDepenseCa points={bilan.lignes} />
+    </Bloc>}
+    {detail && (bilan.nb>0 || bilan.joursPub>0) && <Bloc titre="Détail par jour">
+      <div className="overflow-x-auto">
+        <table className="w-full whitespace-nowrap text-right text-sm tabular-nums">
+          <thead className="text-ink-muted"><tr><th className="text-left">Date</th><th>Ventes</th><th className="pl-4">Commandes</th>{bilan.joursPub>0 && <th className="pl-4">Publicité</th>}</tr></thead>
+          <tbody>{[...bilan.lignes].reverse().map(j => <tr key={j.date} className="border-t border-line">
+            <td className="py-2.5 pr-3 text-left">{format(j.date)}</td><td>{prix(j.ca)}</td><td>{quantite(j.commandes)}</td>{bilan.joursPub>0 && <td>{prix(j.depense)}</td>}
+          </tr>)}</tbody>
+        </table>
+      </div>
+    </Bloc>}
+  </>;
+}

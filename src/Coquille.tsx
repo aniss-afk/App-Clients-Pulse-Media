@@ -1,5 +1,6 @@
-import { useEffect, useState } from 'react';
-import { NavLink, Outlet } from 'react-router-dom';
+import { usePortefeuille, Portefeuille, ChoixMarque } from './pages/Portefeuille';
+import { createContext, useContext, useEffect, useState } from 'react';
+import { NavLink, Outlet, useLocation } from 'react-router-dom';
 import { BarChart3, Settings2, Clapperboard, LayoutGrid, LogOut, Plug, Route, Users } from 'lucide-react';
 import { DonneesProvider, useDonnees } from './donnees';
 import { deconnecter } from './auth/supabase';
@@ -17,6 +18,7 @@ import { cn } from './lib';
  * passe en barre au-dessus du contenu.
  */
 
+const Espace = createContext<ReturnType<typeof usePortefeuille> | null>(null);
 function Pastille({ n }: { n: number }) {
   if (!n) return null;
   return <span className="ml-auto rounded-pill bg-red px-[7px] text-xs font-bold leading-5 text-paper tabular-nums">{n}</span>;
@@ -24,6 +26,9 @@ function Pastille({ n }: { n: number }) {
 
 function Menu() {
   const moi = useMoi();
+  const etat = useContext(Espace)!;
+  const { pathname, search } = useLocation();
+  const racine = pathname.replace(/\/performance$/, '');
   const { creations, briefs, profils } = useDonnees();
   const [outilsAFaire, setOutilsAFaire] = useState(0);
   useEffect(() => {
@@ -33,7 +38,10 @@ function Menu() {
   const aValider = creations.filter((c) => c.statut === 'a_valider').length + briefs.filter((b) => b.statut === 'a_valider').length;
   const aTrancher = profils.filter((p) => p.etape === 'chez_client' && p.choix === null).length;
   const nom = moi?.marque ?? 'Mon espace';
-  const pages = [
+  const pages = etat.secondaire ? [
+    { vers: racine + search, nom: 'Vue d’ensemble', Icone: LayoutGrid, n: 0, fin: true },
+    { vers: racine + '/performance' + search, nom: 'Performances', Icone: BarChart3, n: 0 },
+  ] : [
     { vers: '/', nom: 'Vue d’ensemble', Icone: LayoutGrid, n: 0, fin: true },
     { vers: '/performance', nom: 'Performances', Icone: BarChart3, n: 0 },
     { vers: '/creations', nom: 'Créations', Icone: Clapperboard, n: aValider },
@@ -47,11 +55,13 @@ function Menu() {
 
   return (
     <aside className="print:hidden flex min-w-0 flex-wrap items-center gap-1.5 rounded-card bg-inset p-2.5 md:sticky md:top-4 md:h-[calc(100svh-32px)] md:flex-col md:flex-nowrap md:items-stretch md:rounded-panel md:px-3 md:py-4">
-      <div className="flex items-center gap-2 px-2.5 py-1 md:pb-3.5"><Logo /><Cloche className="md:ml-auto" /></div>
-      <div className="ml-auto flex items-center gap-2.5 rounded-box border border-line bg-paper px-3 py-2 font-medium md:ml-0 md:mb-2.5">
+      <div className="flex items-center gap-2 px-2.5 py-1 md:pb-3.5"><Logo />{!etat.secondaire && <Cloche className="md:ml-auto" />}</div>
+      {etat.groupe ? <ChoixMarque groupe={etat.groupe} /> : etat.secondaire ? <span className="px-3">Mes marques</span> : (
+        <div className="ml-auto flex items-center gap-2.5 rounded-box border border-line bg-paper px-3 py-2 font-medium md:ml-0 md:mb-2.5">
         <span className="grid h-[26px] w-[26px] flex-none place-items-center rounded-lg bg-ink text-xs font-bold text-paper">{nom.slice(0, 2).toUpperCase()}</span>
         <span className="truncate">{nom}</span>
       </div>
+      )}
       <nav aria-label="Pages" className="flex w-full gap-1 overflow-x-auto md:min-h-0 md:flex-col md:overflow-y-auto">
         {pages.map((p) => (
           <NavLink key={p.vers} to={p.vers} end={p.fin} className={lien}>
@@ -81,14 +91,20 @@ function Menu() {
 }
 
 export function Coquille() {
+  const moi = useMoi();
+  return <EspaceConnecte key={moi?.id} />;
+}
+
+function EspaceConnecte() {
+  const etat = usePortefeuille();
   return (
-    <DonneesProvider>
+    <Espace.Provider value={etat}><DonneesProvider>
       <div className="grid min-h-screen grid-cols-[minmax(0,1fr)] content-start gap-3 bg-paper p-2 sm:gap-4 sm:p-4 text-ink md:grid-cols-[232px_minmax(0,1fr)]">
         <Menu />
         <main className="flex min-w-0 flex-col gap-4 rounded-panel bg-inset p-4 sm:p-6 lg:p-7">
-          <Outlet />
+          {etat.secondaire ? <Portefeuille etat={etat} /> : <Outlet />}
         </main>
       </div>
-    </DonneesProvider>
+    </DonneesProvider></Espace.Provider>
   );
 }

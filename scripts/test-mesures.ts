@@ -1,3 +1,4 @@
+import { mesures } from '../src/services/portefeuille';
 import { aRelierParLaMarque, blocsDisponibles } from '../src/services/blocs';
 import type { VueEnsemble } from '../src/services/vue';
 import assert from 'node:assert/strict';
@@ -20,6 +21,18 @@ const caDe = (periode: Periode, montant = 100): CaJour[] => joursDePeriode(perio
 const pubDe = (periode: Periode, plateforme: Plateforme = 'meta', depense = 20): MetriqueJour[] => joursDePeriode(periode).map(date => ({date,plateforme,depense,impressions:100,clics:10,conversions:2,revenuAttribue:100}));
 let n=0;
 function test(titre: string, verifier: () => void) { verifier(); n++; console.log(`✓ ${titre}`); }
+
+test('Deux boutiques : journées communes, ventes nulles, panier pondéré et journée provisoire', () => {
+  const j = (date: string, ca: number, commandes: number, provisoire = false) => ({ date, ca, commandes, provisoire, depense: null });
+  const a = { nom: 'A', sync: null, jours: [j('2026-03-01',90,3),j('2026-02-28',100,1),j('2026-02-27',70,1)] };
+  const b = { nom: 'B', sync: null, jours: [j('2026-03-01',10,1),j('2026-02-28',0,0),j('2026-02-27',100,1,true)] };
+  const v = mesures([a,b],'2026-03-01',7);
+  assert.deepEqual([v.nb,v.ca,v.commandes,v.panier,v.depense],[2,200,5,40,null]);
+  assert.equal(mesures([a,b],'2026-02-27',1).ca,null);
+  assert.equal(mesures([b],'2026-02-28',1).panier,null);
+  assert.equal(mesures([b],'2026-02-28',1).ca,0);
+  assert.equal(mesures([a,b],'2026-02-27',1,true).ca,170);
+});
 
 test('Seuls les outils que la marque peut relier alimentent son accueil et son compteur', () => {
   const outil = { outil: 'google', etat: 'a_faire', identifiant: null, reconnecter: true } as const;
