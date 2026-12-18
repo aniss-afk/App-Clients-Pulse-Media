@@ -84,10 +84,10 @@ export function Portefeuille({ etat }: { etat: ReturnType<typeof usePortefeuille
         </select>
         <button className="grid h-10 w-10 place-items-center rounded-box bg-paper" aria-label="Actualiser les résultats" onClick={() => void relire()}><RefreshCw className="h-4 w-4" /></button>
       </div>} />
-    {bilan.nb || bilan.joursPub ? <Chiffres items={indicateurs} /> :
+    {bilan.nb || bilan.joursPub ? ((!detail || !ensemble) && <Chiffres items={indicateurs.filter(i=>i.valeur!=='—')} />) :
       <p className="text-sm text-ink-muted">{ensemble ? 'Aucune journée commune sur cette période.' : 'Vos résultats apparaîtront dès le premier relevé.'}</p>}
     {ensemble && bilan.nb < duree && <p className="text-sm text-ink-muted">Le total des ventes inclut uniquement les jours renseignés pour les deux boutiques. Le détail de chaque boutique porte sur ces mêmes jours.</p>}
-    <div className="grid gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
+    {!detail && <div className="grid gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
       <Bloc titre={ensemble ? 'Par boutique' : 'Boutique Shopify'}>
         {selection.map((m,i) => {
           const b = mesures([{ ...m, jours: m.jours.filter(j => communs.has(j.date)) }], fin, duree);
@@ -106,11 +106,12 @@ export function Portefeuille({ etat }: { etat: ReturnType<typeof usePortefeuille
           <div className="text-sm text-ink-muted">{quantite(jour.commandes)} commande{jour.commandes===1?'':'s'} · Provisoire</div></>
           : <p className="text-sm text-ink-muted">Le relevé du jour est en attente.</p>}
       </Bloc>
-    </div>
-    {bilan.lignes.some(j => j.ca || j.depense) && <Bloc titre="Évolution des ventes">
+    </div>}
+    {detail && bilan.lignes.some(j => j.ca || j.depense) && <Bloc titre="Évolution des ventes">
       <GraphiqueDepenseCa points={bilan.lignes} />
     </Bloc>}
-    {detail && (bilan.nb>0 || bilan.joursPub>0) && <Bloc titre="Détail par jour">
+    {detail && (bilan.nb>0 || bilan.joursPub>0) && !bilan.lignes.some(j=>j.ca || j.depense) && <p className="text-sm text-ink-muted">Aucune vente ni dépense sur les jours relevés · {couverture}.</p>}
+    {detail && (bilan.nb>0 || bilan.joursPub>0) && <details className="rounded-card bg-paper p-5"><summary className="cursor-pointer font-medium">Détail par jour</summary>
       <div className="overflow-x-auto">
         <table className="w-full whitespace-nowrap text-right text-sm tabular-nums">
           <thead className="text-ink-muted"><tr><th className="text-left">Date</th><th>Ventes</th><th className="pl-4">Commandes</th>{bilan.joursPub>0 && <th className="pl-4">Publicité</th>}</tr></thead>
@@ -119,6 +120,6 @@ export function Portefeuille({ etat }: { etat: ReturnType<typeof usePortefeuille
           </tr>)}</tbody>
         </table>
       </div>
-    </Bloc>}
+    </details>}
   </>;
 }

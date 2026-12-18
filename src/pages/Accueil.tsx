@@ -7,8 +7,8 @@ import { useDonnees } from '../donnees';
 import { useMoi } from '../auth/Porte';
 import { cn, compact, euro, nombre } from '../lib';
 import { NOM_CANAL_VUE, OUTILS, VueEnsemble, lireOutils, lireVueEnsemble } from '../services/vue';
-import { Alerte, BandeauAlertes, Bloc, Chiffres, Ecart, Etiquette, Ligne, Lignes, Rangee, Titre, Vide, ecartPct } from '../ui/qg';
-import { VignetteCrea } from '../ui/VignetteCrea';
+import { Bloc, Chiffres, Ecart, Etiquette, Ligne, Lignes, Rangee, Titre, Vide, ecartPct } from '../ui/qg';
+import { FileText, Printer, ArrowUpRight } from 'lucide-react';
 
 /**
  * La vue d'ensemble de la marque : ce qu'un Shopify ne montre pas, en
@@ -35,7 +35,7 @@ const nomMois = (m: string) => new Date(`${m}-01T00:00:00Z`).toLocaleDateString(
 
 export function Accueil({ performances = false }: { performances?: boolean }) {
   const moi = useMoi();
-  const { briefs, creations, profils } = useDonnees();
+  const { briefs, creations, profils, metriques, chargement } = useDonnees();
   const [params, setParams] = useSearchParams();
   const periode = PERIODES.find(p=>p.id===params.get('periode'))?.id ?? '28';
   const setPeriode = (id:Periode) => setParams(p=>{
@@ -46,65 +46,77 @@ export function Accueil({ performances = false }: { performances?: boolean }) {
   const lecture = useCallback(() => lirePeriode(periode), [periode]);
   const { valeur: vue, erreur } = useReleve(lecture);
   const { valeur: outils, erreur: erreurOutils } = useReleve(lireOutils);
-  const [alerte, setAlerte] = useState(0);
+
 
   const briefsAValider = briefs.filter((b) => b.statut === 'a_valider');
   const videosAValider = creations.filter((c) => c.statut === 'a_valider');
   const profilsATrancher = profils.filter((p) => p.etape === 'chez_client' && p.choix === null);
   const outilsARelier = (outils ?? []).filter(aRelierParLaMarque);
 
-  const alertes: Alerte[] = [
-    ...(vue?.stock_faible ?? []).map((s) => ({
-      titre: 'Stock faible',
-      texte: `${s.produit} : ${nombre(s.stock)} unité${s.stock > 1 ? 's' : ''}, environ ${s.jours} jour${s.jours > 1 ? 's' : ''} de ventes au rythme actuel`,
-      vers: '/suivi', action: 'Nous écrire',
-    })),
-    ...briefsAValider.map((b) => ({ titre: `Brief ${b.produit}`, texte: 'à valider avant le tournage', vers: '/creations', action: 'Ouvrir' })),
-  ];
-
+  const stocks = vue?.stock_faible ?? [];
+  const incomplets = (vue?.canaux ?? []).flatMap(c => {
+    if (!vue || c.depense == null || chargement) return [];
+    const {debut,fin,jours} = vue.fenetre;
+    const dates = [...new Set(metriques.filter(m=>m.plateforme===c.canal && m.date>=debut && m.date<=fin).map(m=>m.date))].sort();
+    const dernier = dates.at(-1);
+    if (!dernier) return [(NOM_CANAL_VUE[c.canal] ?? c.canal) + ' · couverture à vérifier'];
+    if (dates.length >= jours) return [];
+    return [(NOM_CANAL_VUE[c.canal] ?? c.canal) + ' · ' + dates.length + '/' + jours + ' jours' + (dernier < fin ? ' (jusqu’au ' + date(dernier) + ')' : '')];
+  });
+  const partiel = incomplets.length > 0 || (chargement && !!vue?.periode.depense);
   const { ventes, canaux, publicite, declarations, roas, origine, releve, courbe, objectif } = blocsDisponibles(vue);
   const relie = outils?.some(o => o.etat === 'relie' || o.etat === 'envoye');
   const relier = !relie && outilsARelier.length > 0;
   const comparaison = vue && (vue.avant.jours_ca > 0 || vue.avant.depense != null);
   const validations = briefsAValider.length + videosAValider.length + profilsATrancher.length;
   const aFaire = validations > 0 || (outilsARelier.length > 0 && (releve || !relier));
-  const top = creations.filter(c => c.statut === 'en_ligne' && c.ventes > 0).sort((a,b) => b.ventes - a.ventes).slice(0,5);
-  const vide = !releve && !objectif && (performances || (!aFaire && !alertes.length && !top.length));
-  const prenom = (moi?.nom ?? '').split(' ')[0];
+  const vide = !releve && !objectif && (performances || (!aFaire && !stocks.length));
+  const icone = 'grid h-10 w-10 place-items-center rounded-pill bg-paper hover:text-red-ink print:hidden';
   return (
     <>
       <Titre
-        titre={performances ? 'Performances' : prenom ? `Bonjour ${prenom}` : 'Vue d’ensemble'}
+        titre={performances ? 'Performances' : 'Vue d’ensemble'}
         sous={vue && releve ? `${date(vue.fenetre.debut)} au ${date(vue.fenetre.fin)}${comparaison ? ' · comparé à la période d’avant' : ''}` : undefined}
         action={(releve || relie || periode !== '28') &&
+          <div className="flex items-center gap-2">
+            {performances && vue && releve && <>
+              <button type="button" className={icone} onClick={()=>window.print()} title="Imprimer" aria-label="Imprimer"><Printer size={16}/></button>
+              <Link className={icone} to={`/rapports/${vue.fenetre.fin.slice(0,7)}`} title="Rapport mensuel" aria-label="Rapport mensuel"><FileText size={16}/></Link>
+            </>}
           <label>
             <span className="sr-only">Période</span>
             <select value={periode} onChange={(e) => setPeriode(e.target.value as Periode)} className="cursor-pointer rounded-pill border border-line bg-paper px-4 py-2 text-sm">
               {PERIODES.map((p) => <option key={p.id} value={p.id}>{p.nom}</option>)}
             </select>
-          </label>
+          </label></div>
         }
       />
-      {!performances && <BandeauAlertes alertes={alertes} index={alerte} onIndex={setAlerte} />}
       {erreur && <p role="alert" className="rounded-box bg-red-pale px-4 py-2.5 text-sm text-red-ink">Les chiffres n’ont pas pu être lus : {erreur}</p>}
 
-      {moi?.clientId && outils?.some(o => o.outil === 'shopify' && o.etat === 'relie') && <VentesDuJour key={moi.clientId} client={moi.clientId} />}
       {erreurOutils && <p role="alert" className="text-sm text-red-ink">Impossible d’actualiser les outils. <Link className="underline" to="/outils">Vérifier mes accès</Link></p>}
       {!erreur && !erreurOutils && vide && (
         <Vide>{!vue || !outils ? 'Chargement…' : relier
           ? <>Votre analyse apparaîtra ici dès que vous aurez <Link to="/outils" className="font-medium text-ink underline underline-offset-4">relié vos comptes</Link>.</>
           : 'Votre analyse apparaîtra ici dès réception des premières données pour cette période.'}</Vide>
       )}
-      {releve && <ChiffresCles vue={vue} />}
+      {releve && (!performances || (!partiel && (publicite || vue?.periode.depense!=null))) && <ChiffresCles vue={vue} detail={performances} partiel={partiel} />}
+      {partiel && performances && vue?.periode.depense!=null &&
+        <section className="flex flex-wrap items-center gap-x-6 gap-y-3 rounded-card bg-paper px-5 py-4">
+          <div><p className="text-sm text-ink-muted">Dépenses pub relevées</p>
+            <strong className="text-2xl tabular-nums">{euro(vue.periode.depense)}</strong>
+          </div>
+          <div className="mr-auto text-sm">
+            <p className="font-medium">{chargement?'Vérification en cours':'Période incomplète'}</p>
+            {incomplets.map(n=><p key={n} className="text-ink-muted">{n}</p>)}
+          </div>
+          <Link className="rounded-pill border border-line px-3 py-2 text-sm" to="/outils">Voir les sources</Link>
+        </section>}
 
       {performances ? <>
-        {vue && releve && <div className="flex flex-wrap items-center justify-between gap-2 print:hidden">
-          <button type="button" className="rounded-pill bg-ink px-4 py-2 text-sm text-paper" onClick={()=>window.print()}>Imprimer cette période</button>
-          <Link className="rounded-pill border border-line bg-paper px-4 py-2 text-sm" to={`/rapports/${vue.fenetre.fin.slice(0,7)}`}>Rapport mensuel</Link>
-        </div>}
-        <Rangee sens="gauche">{courbe && <Courbe vue={vue} />}{objectif && <Objectif vue={vue} />}</Rangee>
         {origine && vue && <Canaux vue={{...vue, canaux}} />}
-        {vue && canaux.length > 0 && <Bloc titre={ventes && publicite ? "Dépenses et ventes par canal" : "Détail par canal"}>
+        {vue && canaux.length > 0 && <details className="group rounded-card bg-paper px-5 py-4">
+          <summary className="cursor-pointer text-md font-medium">Détail chiffré par canal</summary>
+          <div className="pt-3">
             <div className="overflow-x-auto">
               <table className="w-full text-right text-sm tabular-nums [&_th]:whitespace-nowrap [&_th+th]:pl-4">
                 <thead className="text-ink-muted"><tr><th className="py-2 text-left">Canal</th>{publicite && <th>Publicité</th>}{ventes && <th>Ventes boutique</th>}
@@ -118,15 +130,17 @@ export function Accueil({ performances = false }: { performances?: boolean }) {
                 </tr>)}</tbody>
               </table>
             </div>
-        </Bloc>}
+          </div>
+        </details>}
+        {courbe && <details className="rounded-card bg-paper px-5 py-4"><summary className="cursor-pointer font-medium">Ventes par jour</summary><Courbe vue={vue}/></details>}
       </> : <>
-        {releve && <div className="flex justify-end text-sm">
-          <Link to={`/performance?periode=${periode}`} className="rounded-pill bg-ink px-4 py-2 text-paper">Voir les performances</Link>
-        </div>}
-      <Rangee sens="gauche">
-        {origine && vue && <Canaux vue={{...vue, canaux}} />}
-        {aFaire && <Bloc titre="À faire" className="order-first lg:order-none">
+      {moi?.clientId && outils?.some(o => o.outil === 'shopify' && o.etat === 'relie') && <VentesDuJour key={moi.clientId} client={moi.clientId} />}
+      <Rangee>
+        {courbe && <Courbe vue={vue} vers={`/performance?periode=${periode}`} />}
+        {(aFaire || stocks.length>0) && <Bloc titre="À traiter">
             <Lignes>
+              {stocks.slice(0,3).map((s,i) => <Ligne key={i} vers="/suivi" titre={s.produit} sous={nombre(s.stock)+' en stock · '+(s.jours<1?'moins d’un jour':s.jours+' j')+' de ventes'} fin={<Etiquette ton="orange">Stock bas</Etiquette>}/>)}
+              {stocks.length>3 && <details className="py-2 text-sm"><summary className="cursor-pointer">Autres stocks faibles ({stocks.length-3})</summary>{stocks.slice(3).map((s,i)=><Ligne key={i} titre={s.produit} sous={s.stock+' en stock · '+s.jours+' j de ventes'}/>)}</details>}
               {briefsAValider.map((b) => (
                 <Ligne key={b.campagneId} vers="/creations" titre={`Brief · ${b.produit}`} sous="À valider avant le tournage" fin={<Etiquette>À valider</Etiquette>} />
               ))}
@@ -140,20 +154,14 @@ export function Accueil({ performances = false }: { performances?: boolean }) {
               )}
               {outilsARelier.length > 0 && (
                 <Ligne vers="/outils" titre={`${outilsARelier.length} outil${outilsARelier.length > 1 ? 's' : ''} à relier`}
-                  sous={outilsARelier.map((o) => OUTILS[o.outil].nom).join(' · ')} fin={<Etiquette ton="gris">Vos outils</Etiquette>} />
+                  sous={outilsARelier.map((o) => OUTILS[o.outil].nom).join(' · ')} fin={<Etiquette ton="gris">Connexions</Etiquette>} />
               )}
             </Lignes>
         </Bloc>}
       </Rangee>
 
-      <Rangee sens="droite">
-        {objectif && <Objectif vue={vue} />}
-        {courbe && <Courbe vue={vue} />}
-      </Rangee>
-
-      {top.length > 0 && <Bloc titre="Vos créas qui vendent" action={<Link to="/creations" className="rounded-pill border border-line px-3.5 py-1.5 text-sm">Toutes les créations</Link>}>
-        <CreasQuiVendent top={top} />
-      </Bloc>}
+      {objectif && <Objectif vue={vue} />}
+      {!courbe && releve && <Link className="self-end text-sm underline" to={`/performance?periode=${periode}`}>Voir les performances</Link>}
       </>}
     </>
   );
@@ -161,24 +169,21 @@ export function Accueil({ performances = false }: { performances?: boolean }) {
 
 /* ---------------- Chiffres clés ---------------- */
 
-function ChiffresCles({ vue }: { vue: VueEnsemble | null }) {
+function ChiffresCles({ vue, detail, partiel }: { vue: VueEnsemble | null; detail: boolean; partiel: boolean }) {
   const p = vue?.periode, a = vue?.avant;
   if (!p || (!p.jours_ca && p.depense == null)) return null;
   const retour = (t?: { ca: number | null; depense: number | null }) => (t?.ca != null && t.depense ? t.ca / t.depense : null);
   const cout = p?.depense && p.nouveaux_clients ? p.depense / p.nouveaux_clients : null;
   return (
     <Chiffres items={[
-      { libelle: 'Ventes de la boutique', valeur: p?.ca != null ? euro(Math.round(p.ca)) : '—',
-        sous: p?.commandes != null ? `${nombre(p.commandes)} commandes` : undefined, ecart: ecartPct(p?.ca ?? null, a?.ca ?? null) },
-      { libelle: 'Dépenses publicitaires', valeur: p?.depense == null ? '—' : euro(Math.round(p.depense)), ecart:ecartPct(p?.depense??null,a?.depense??null) },
-      { libelle: 'Commandes', valeur:p?.commandes==null?'—':nombre(p.commandes), ecart:ecartPct(p?.commandes??null,a?.commandes??null) },
-      { libelle: 'Panier moyen', valeur:p?.commandes && p.ca!=null?euro(p.ca/p.commandes):'—',
-        ecart:ecartPct(p?.commandes && p.ca!=null?p.ca/p.commandes:null,a?.commandes && a.ca!=null?a.ca/a.commandes:null) },
-      { libelle: 'Nouveaux clients', valeur: p?.nouveaux_clients != null ? nombre(p.nouveaux_clients) : '—',
-        sous: cout !== null ? `${euro(Math.round(cout))} de pub chacun` : undefined, ecart: ecartPct(p?.nouveaux_clients ?? null, a?.nouveaux_clients ?? null) },
-      { libelle: 'Retour sur la pub', valeur: retour(p) !== null ? retour(p)!.toFixed(2).replace('.', ',') : '—',
-        sous: p?.depense ? `pour ${euro(Math.round(p.depense))} de pub` : p?.depense===0?'Pas de pub sur la période':'Pas encore relevé', ecart: ecartPct(retour(p), retour(a)) },
-    ].filter(item => item.valeur !== '—')} />
+      { libelle: 'Ventes nettes', valeur: p.ca!=null?euro(Math.round(p.ca)):'—', ecart:ecartPct(p.ca,a?.ca??null), detail:false },
+      { libelle: 'Commandes', valeur:p.commandes==null?'—':nombre(p.commandes), ecart:ecartPct(p.commandes,a?.commandes??null), detail:false },
+      { libelle: 'Nouveaux clients', valeur:p.nouveaux_clients==null?'—':nombre(p.nouveaux_clients),ecart:ecartPct(p.nouveaux_clients,a?.nouveaux_clients??null),detail:false },
+      { libelle:'Panier moyen',valeur:p.commandes && p.ca!=null?euro(p.ca/p.commandes):'—',ecart:ecartPct(p.commandes && p.ca!=null?p.ca/p.commandes:null,a?.commandes && a.ca!=null?a.ca/a.commandes:null),detail:false },
+      { libelle:'Dépenses pub', valeur:p.depense==null?'—':euro(p.depense),sous:partiel?'Relevé partiel':undefined,detail:true },
+      { libelle:'CA / dépenses pub',valeur:!partiel && retour(p)!=null?retour(p)!.toFixed(2).replace('.',','):'—',ecart:ecartPct(retour(p),retour(a)),detail:true },
+      { libelle:'Pub par nouveau client',valeur:!partiel && cout!=null?euro(cout):'—',detail:true },
+    ].filter(item => item.valeur !== '—' && (item.detail===detail || (!detail && !p.jours_ca) || (detail && p.depense==null)))} />
   );
 }
 
@@ -196,7 +201,7 @@ function Canaux({ vue }: { vue: VueEnsemble | null }) {
   const bouton = (on: boolean) => cn('rounded-pill px-3 py-1', on ? 'bg-paper text-ink ring-1 ring-line' : 'text-ink-muted');
 
   return (
-    <Bloc titre="D’où viennent vos ventes" action={
+    <Bloc titre="Origine des ventes" action={
       premierLisible && canaux.length > 0 ? (
         <span role="group" aria-label="Contact" className="inline-flex rounded-pill bg-inset p-[3px] text-[13px]">
           <button type="button" aria-pressed={contact === 'dernier'} className={bouton(contact === 'dernier')} onClick={() => setContact('dernier')}>Dernier contact</button>
@@ -239,9 +244,10 @@ function Canaux({ vue }: { vue: VueEnsemble | null }) {
               </div>
             ))}
           </div>
+          {boutique && vue?.periode.ca!=null && Math.abs(vue.periode.ca-canaux.reduce((n,c)=>n+c.ca,0))>0.01 && <p className="text-xs text-ink-muted">Écart avec les ventes de la période · {euro(Math.abs(vue.periode.ca-canaux.reduce((n,c)=>n+c.ca,0)))}. Le total suit les jours UTC et les canaux suivent les jours de la boutique.</p>}
           {boutique && declareTotal > 0 && (
             <p className="border-t border-line pt-2.5 text-xs text-ink-faint">
-              Ensemble, les régies déclarent {euro(Math.round(declareTotal))} ; votre boutique en relie {euro(Math.round(relieTotal))} à la pub.
+              Ensemble, les régies déclarent {euro(Math.round(declareTotal))}. Votre boutique en relie {euro(Math.round(relieTotal))} à la pub.
             </p>
           )}
         </>
@@ -261,29 +267,29 @@ function Objectif({ vue }: { vue: VueEnsemble | null }) {
   const rythme = o.jour / o.jours_mois;
   const projection = o.jour ? (fait / o.jour) * o.jours_mois : null;
   return (
-    <Bloc titre={titre}>
-      <div className="grid gap-3 rounded-box bg-inset px-4 py-3.5">
-        <div className="flex flex-wrap items-baseline gap-2.5">
-          <span className="text-3xl font-bold tracking-[-0.02em] tabular-nums">{euro(Math.round(fait))}</span>
-          <span className="rounded-pill bg-paper px-2 py-px text-xs font-medium text-ink-muted tabular-nums">{Math.round((fait / o.ca_objectif) * 100)} % de l’objectif</span>
-        </div>
-        <p className="text-sm text-ink-faint">sur {euro(o.ca_objectif)} · au {o.jour} {nomMois(o.mois)}</p>
-        <div className="relative h-3 rounded-pill bg-paper" title={`Trait : le rythme attendu (${Math.round(rythme * 100)} %)`}>
-          <span className="absolute inset-y-0 left-0 rounded-pill bg-red" style={{ width: `${part * 100}%` }} />
-          <span className="absolute -inset-y-1 w-0.5 bg-ink-faint" style={{ left: `${rythme * 100}%` }} />
-        </div>
+    <section className="grid items-center gap-x-6 gap-y-3 rounded-card bg-paper px-5 py-4 lg:grid-cols-[auto_1fr_auto]">
+      <div>
+        <h2 className="font-medium">{titre}</h2>
+        <p className="text-sm text-ink-muted">{euro(Math.round(fait))} sur {euro(o.ca_objectif)} · au {o.jour} {nomMois(o.mois)}</p>
       </div>
-      <Lignes>
-        {projection !== null && <Ligne titre={<span className="text-sm font-normal text-ink-faint">À ce rythme, fin {nomMois(o.mois)}</span>} fin={`≈ ${euro(Math.round(projection / 100) * 100)}`} />}
-        <Ligne titre={<span className="text-sm font-normal text-ink-faint">Reste à faire</span>} fin={fait >= o.ca_objectif ? 'Atteint' : `${euro(Math.round(o.ca_objectif - fait))} en ${o.jours_mois - o.jour} jours`} />
-      </Lignes>
-    </Bloc>
+      <div className="flex items-center gap-3">
+        <div className="relative h-2 flex-1 rounded-pill bg-inset" title={`Rythme attendu · ${Math.round(rythme*100)} %`}>
+          <span className="absolute inset-y-0 left-0 rounded-pill bg-ink" style={{width:Math.max(0,part*100)+'%'}}/>
+          <span className="absolute -inset-y-1 w-0.5 bg-red" style={{left:rythme*100+'%'}}/>
+        </div>
+        <strong className="tabular-nums">{Math.round(fait/o.ca_objectif*100)} %</strong>
+      </div>
+      <div className="text-sm lg:text-right">
+        {fait>=o.ca_objectif?'Objectif atteint':euro(Math.round(o.ca_objectif-fait))+' à réaliser en '+(o.jours_mois-o.jour)+' j'}
+        {projection!=null && <p className="text-ink-muted">Projection · {euro(Math.round(projection/100)*100)}</p>}
+      </div>
+    </section>
   );
 }
 
 /* ---------------- Ventes dans le temps ---------------- */
 
-function Courbe({ vue }: { vue: VueEnsemble | null }) {
+function Courbe({ vue, vers }: { vue: VueEnsemble | null; vers?: string }) {
   const boite = useRef<HTMLDivElement>(null);
   const [taille, setTaille] = useState({ l: 600, h: 250 });
   useEffect(() => {
@@ -310,12 +316,12 @@ function Courbe({ vue }: { vue: VueEnsemble | null }) {
   const etiquettes = serie.length > 7 ? [0, Math.floor((serie.length - 1) / 2), serie.length - 1] : serie.map((_, i) => i);
 
   return (
-    <Bloc titre="Ventes dans le temps" action={<Ecart valeur={ecartPct(total, totalAvant)} suffixe="sur la période" />}>
+    <Bloc titre="Ventes dans le temps" action={vers?<Link className="flex items-center gap-1 text-sm hover:underline" to={vers}>Performances <ArrowUpRight size={15}/></Link>:<Ecart valeur={ecartPct(total, totalAvant)} suffixe="sur la période" />}>
       <div className="flex flex-wrap gap-4 text-xs text-ink-faint">
         <span><i className="mr-1.5 inline-block h-[3px] w-3.5 rounded-pill bg-ink align-middle" />Ventes de la boutique</span>
         <span><i className="mr-1.5 inline-block w-3.5 border-t-2 border-dashed border-ink-faint align-middle" />Période d’avant</span>
       </div>
-      <div ref={boite} className="relative h-[250px]">
+      <div ref={boite} className="relative h-[190px] sm:h-[246px]">
           <svg className="absolute inset-0 h-full w-full" role="img" aria-label="Ventes par jour">
             {[0, dessin.haut / 2, dessin.haut].map((v) => (
               <g key={v}>
@@ -339,22 +345,5 @@ function Courbe({ vue }: { vue: VueEnsemble | null }) {
           </svg>
       </div>
     </Bloc>
-  );
-}
-
-/* ---------------- Créas qui vendent ---------------- */
-
-function CreasQuiVendent({top}: {top: ReturnType<typeof useDonnees>['creations']}) {
-  return (
-    <div className="grid grid-cols-2 gap-3.5 sm:grid-cols-5">
-      {top.map((c, i) => (
-        <div key={c.id} className={cn('flex min-w-0 flex-col gap-2', i === 4 && 'hidden sm:flex')}>
-          <VignetteCrea creation={c} className="max-w-[150px]" />
-          <p className="text-sm font-medium leading-snug">{c.titre}</p>
-          <p className="text-[13px] text-ink-muted tabular-nums"><b className="text-ink">{nombre(c.ventes)} vente{c.ventes > 1 ? 's' : ''}</b>{c.vues ? ` · ${compact(c.vues)} vues` : ''}</p>
-          {c.createur && <p className="text-[13px] text-ink-faint">{c.createur}</p>}
-        </div>
-      ))}
-    </div>
   );
 }

@@ -67,7 +67,7 @@ export function FiltresCreateurs({
           );
         })}
 
-      <div className="sm:ml-auto">
+      <div className="min-w-0 max-w-full sm:ml-auto">
         <Deroulant libelle={TRIS.find((t) => t.cle === tri)?.nom(marque) ?? ''} unique>
           {TRIS.map((t) => (
             <Option key={t.cle} coche={t.cle === tri} onClick={() => onTri(t.cle)} unique>
@@ -122,7 +122,7 @@ function Deroulant({
   }
 
   return (
-    <div ref={zone} className="relative">
+    <div ref={zone} className="relative min-w-0 max-w-full">
       <button
         type="button"
         onClick={ouvrir}
