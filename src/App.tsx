@@ -1,3 +1,4 @@
+import { Modules, SiModule } from './Modules';
 import { BrowserRouter, HashRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { Porte } from './auth/Porte';
 import { Invitation } from './auth/Invitation';
@@ -31,10 +32,10 @@ export function App() {
             encore de compte, c'est ce lien qui vient le créer. */}
         <Route path="/nouveau-mot-de-passe" element={<NouveauMotDePasse />} />
         <Route path="/invitation/:jeton" element={<Invitation onEntre={() => window.location.assign(import.meta.env.MODE === 'maquette' ? '#/' : '/')} />} />
-        <Route path="*" element={<Porte><Routes>
+        <Route path="*" element={<Porte><Modules><Routes>
         {/* Le rapport imprimable sort de la coquille : une page seule,
             sans barre latérale, faite pour le PDF. */}
-        <Route path="/rapports/:mois" element={<Rapport />} />
+        <Route path="/rapports/:mois" element={<SiModule chemin="/rapports"><Rapport /></SiModule>} />
         <Route element={<Coquille />}>
           <Route index element={<Accueil />} />
           <Route path="portefeuille/ensemble" element={null} />
@@ -42,8 +43,8 @@ export function App() {
           <Route path="portefeuille/boutique" element={null} />
           <Route path="portefeuille/boutique/performance" element={null} />
           <Route path="outils" element={<Outils />} />
-          <Route path="creations" element={<Creations />} />
-          <Route path="createurs" element={<Createurs />} />
+          <Route path="creations" element={<SiModule chemin="/creations"><Creations /></SiModule>} />
+          <Route path="createurs" element={<SiModule chemin="/createurs"><Createurs /></SiModule>} />
           <Route path="suivi" element={<Suivi />} />
           <Route path="reglages" element={<Reglages />} />
           {/* Les anciennes adresses mènent là où leur contenu a été
@@ -55,7 +56,7 @@ export function App() {
           <Route path="roadmap" element={<Navigate to="/suivi" replace />} />
         </Route>
         <Route path="*" element={<Navigate to="/" replace />} />
-        </Routes></Porte>} />
+        </Routes></Modules></Porte>} />
       </Routes>
     </Routeur>
   );

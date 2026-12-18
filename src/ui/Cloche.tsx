@@ -1,3 +1,5 @@
+import { useModules } from '../Modules';
+import { notificationVisible } from '../services/modules';
 import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Bell } from 'lucide-react';
@@ -21,7 +23,8 @@ export function Cloche({ className }: { className?: string }) {
   const [vuesALouverture, setVues] = useState<Set<string>>(new Set());
   const boite = useRef<HTMLDivElement>(null);
 
-  const charger = () => lireNotifications().then(setListe).catch(() => undefined);
+  const droits = useModules();
+  const charger = () => lireNotifications().then(l => setListe(l.filter(n => notificationVisible(droits, n)))).catch(() => undefined);
   useEffect(() => {
     void charger();
     const t = window.setInterval(() => void charger(), 5 * 60 * 1000);

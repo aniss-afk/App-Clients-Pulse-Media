@@ -1,3 +1,4 @@
+import { useModules } from '../Modules';
 import { FormEvent, useMemo, useState } from 'react';
 import { useDonnees } from '../donnees';
 import { NOM_CANAL, envoyerDemande, repondreSuivi, type SuiviClient } from '../services/espaceClient';
@@ -13,6 +14,7 @@ const ETAT_DEMANDE: Record<string, string> = { envoyee: 'Envoyée', prise_en_com
  * c'est lui qui rend le futur crédible.
  */
 export function Suivi() {
+  const modules = useModules();
   const { ca, metriques, creations, etapes, actions, campagnes, chargement, suivi, rapports, recharger, documents, demandes } = useDonnees();
   const produitDe = useMemo(() => new Map(campagnes.map((c) => [c.id, c.produit])), [campagnes]);
   const aujourdHui = new Date().toISOString().slice(0, 10);
@@ -58,7 +60,7 @@ export function Suivi() {
       </Rangee>
 
       <Rangee sens="droite">
-        {moisRapports.length + rapports.length > 0 && <Bloc titre="Rapports mensuels">
+        {modules.rapports && moisRapports.length + rapports.length > 0 && <Bloc titre="Rapports mensuels">
             <Lignes>
               {moisRapports.map((m) => <Ligne key={m} titre={libelleMois(m).replace(/^./, (x) => x.toUpperCase())} sous="Ventes, pub, créations du mois" vers={`/rapports/${m}`} />)}
               {rapports.map((r) => (

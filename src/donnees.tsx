@@ -1,3 +1,5 @@
+import { selonOptionCreateurs } from './services/optionCreateurs';
+import { useModules } from './Modules';
 import {
   createContext,
   ReactNode,
@@ -113,11 +115,15 @@ export function DonneesProvider({ children }: { children: ReactNode }) {
   const [periode, setPeriode] = useState<Periode>(() => periodeGlissante(30));
 
   const [erreur,setErreur] = useState<string|null>(null);
+  const { createurs, studio, rapports } = useModules();
   const recharger = useCallback(async () => {
+    const vide = async () => [];
     const sources = {
-      campagnes: getCampagnes, creations: getCreations, createurs: getCreateurs, profils: getProfils,
+      campagnes: createurs ? getCampagnes : vide,
+      creations: () => getCreations(createurs, studio),
+      createurs: createurs ? getCreateurs : vide, profils: createurs ? getProfils : vide,
       etapes: getEtapes, metriques: getMetriques, ca: getCa, actions: getActions, demandes: getDemandes,
-      documents: getDocuments, suivi: getSuivi, rapports: getRapports, tempsForts: getTempsForts, objectifs: getObjectifs, briefs: getBriefs,
+      documents: getDocuments, suivi: getSuivi, rapports: rapports ? getRapports : vide, tempsForts: getTempsForts, objectifs: getObjectifs, briefs: createurs ? getBriefs : vide,
     } as const;
     const noms = Object.keys(sources) as (keyof typeof sources)[];
     const [marque, ...reste] = await Promise.allSettled([getMarque(), ...noms.map((n) => sources[n]())]);
@@ -132,9 +138,11 @@ export function DonneesProvider({ children }: { children: ReactNode }) {
       if (r.status === 'fulfilled') lu[noms[i]] = r.value as unknown[];
       else { lu[noms[i]] = []; manques.push(NOMS_SOURCES[noms[i]]); }
     });
-    setEtat({ ...(lu as unknown as Omit<Donnees, 'periode' | 'setPeriode' | 'recharger' | 'marque' | 'manques' | 'chargement'>), marque: marque.value, manques, chargement: false });
+    const parts = selonOptionCreateurs(lu as unknown as Omit<Donnees, 'periode' | 'setPeriode' | 'recharger' | 'marque' | 'manques' | 'chargement'>, createurs);
+    if (!rapports) parts.documents = parts.documents.filter(d => d.type !== 'rapport');
+    setEtat({ ...parts, marque: marque.value, manques, chargement: false });
     setErreur(null);
-  }, []);
+  }, [createurs, studio, rapports]);
 
   useEffect(() => {
     void recharger().catch(() => undefined);

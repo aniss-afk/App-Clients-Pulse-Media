@@ -1,3 +1,5 @@
+import { useModules } from './Modules';
+import { visible } from './services/modules';
 import { usePortefeuille, Portefeuille, ChoixMarque } from './pages/Portefeuille';
 import { createContext, useContext, useEffect, useState } from 'react';
 import { NavLink, Outlet, useLocation } from 'react-router-dom';
@@ -38,6 +40,7 @@ function Menu() {
   const aValider = creations.filter((c) => c.statut === 'a_valider').length + briefs.filter((b) => b.statut === 'a_valider').length;
   const aTrancher = profils.filter((p) => p.etape === 'chez_client' && p.choix === null).length;
   const nom = moi?.marque ?? 'Mon espace';
+  const droits = useModules();
   const pages = etat.secondaire ? [
     { vers: racine + search, nom: 'Vue d’ensemble', Icone: LayoutGrid, n: 0, fin: true },
     { vers: racine + '/performance' + search, nom: 'Performances', Icone: BarChart3, n: 0 },
@@ -48,7 +51,7 @@ function Menu() {
     { vers: '/createurs', nom: 'Créateurs', Icone: Users, n: aTrancher },
     { vers: '/suivi', nom: 'Suivi', Icone: Route, n: 0 },
     { vers: '/outils', nom: 'Vos outils', Icone: Plug, n: outilsAFaire },
-  ];
+  ].filter(p => visible(droits, p.vers));
   const lien = ({ isActive }: { isActive: boolean }) =>
     cn('group flex flex-none items-center gap-3 whitespace-nowrap rounded-box px-3 py-2.5 font-medium',
       isActive ? 'bg-paper text-ink [&_svg]:text-red' : 'text-ink-muted hover:text-ink');

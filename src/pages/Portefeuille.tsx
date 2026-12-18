@@ -1,3 +1,4 @@
+import { useModules } from '../Modules';
 import { useCallback } from 'react';
 import { Link, Navigate, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { ArrowUpRight, ChevronDown, RefreshCw } from 'lucide-react';
@@ -10,14 +11,16 @@ import { Bloc, Chiffres, Titre } from '../ui/qg';
 
 export function usePortefeuille() {
   const { pathname } = useLocation();
+  const { multimarque } = useModules();
   const secondaire = pathname.startsWith('/portefeuille/');
   const lire = useCallback(async () => {
+    if (!multimarque) return false as const;
     const { data, error } = await supabase.rpc('mon_portefeuille_marques', { p_detail: secondaire });
     if (error) throw new Error('Lecture indisponible');
     const groupe = data as Groupe | null;
     if (!groupe || groupe.marques.length !== 2) return false as const;
     return groupe;
-  }, [secondaire]);
+  }, [secondaire, multimarque]);
   const { valeur, erreur, relire } = useReleve(lire);
   return { groupe: erreur ? null : valeur, erreur, relire, secondaire };
 }

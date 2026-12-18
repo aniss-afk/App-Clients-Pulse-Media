@@ -1,3 +1,6 @@
+import { BlocClub } from './Club';
+import { canauxSelonOption } from '../services/optionCreateurs';
+import { useModules } from '../Modules';
 import { aRelierParLaMarque, blocsDisponibles } from '../services/blocs';
 import { VentesDuJour } from './VentesDuJour';
 import { useReleve } from '../services/useReleve';
@@ -34,6 +37,7 @@ const date = (iso: string, mois: 'short' | 'long' = 'short') =>
 const nomMois = (m: string) => new Date(`${m}-01T00:00:00Z`).toLocaleDateString('fr-FR', { timeZone: 'UTC', month: 'long' });
 
 export function Accueil({ performances = false }: { performances?: boolean }) {
+  const modules = useModules();
   const moi = useMoi();
   const { briefs, creations, profils } = useDonnees();
   const [params, setParams] = useSearchParams();
@@ -44,7 +48,8 @@ export function Accueil({ performances = false }: { performances?: boolean }) {
     return suivant;
   },{replace:true});
   const lecture = useCallback(() => lirePeriode(periode), [periode]);
-  const { valeur: vue, erreur } = useReleve(lecture);
+  const { valeur: brute, erreur } = useReleve(lecture);
+  const vue = brute && { ...brute, canaux: canauxSelonOption(brute.canaux, modules.createurs) };
   const { valeur: outils, erreur: erreurOutils } = useReleve(lireOutils);
   const [alerte, setAlerte] = useState(0);
 
@@ -100,7 +105,7 @@ export function Accueil({ performances = false }: { performances?: boolean }) {
       {performances ? <>
         {vue && releve && <div className="flex flex-wrap items-center justify-between gap-2 print:hidden">
           <button type="button" className="rounded-pill bg-ink px-4 py-2 text-sm text-paper" onClick={()=>window.print()}>Imprimer cette période</button>
-          <Link className="rounded-pill border border-line bg-paper px-4 py-2 text-sm" to={`/rapports/${vue.fenetre.fin.slice(0,7)}`}>Rapport mensuel</Link>
+          {modules.rapports && <Link className="rounded-pill border border-line bg-paper px-4 py-2 text-sm" to={`/rapports/${vue.fenetre.fin.slice(0,7)}`}>Rapport mensuel</Link>}
         </div>}
         <Rangee sens="gauche">{courbe && <Courbe vue={vue} />}{objectif && <Objectif vue={vue} />}</Rangee>
         {origine && vue && <Canaux vue={{...vue, canaux}} />}
@@ -146,6 +151,7 @@ export function Accueil({ performances = false }: { performances?: boolean }) {
         </Bloc>}
       </Rangee>
 
+      {modules.club && <BlocClub jours={periode === 'mois' ? 30 : Number(periode)} />}
       <Rangee sens="droite">
         {objectif && <Objectif vue={vue} />}
         {courbe && <Courbe vue={vue} />}

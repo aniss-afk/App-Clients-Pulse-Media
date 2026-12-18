@@ -292,6 +292,9 @@ const recap = { oui: true };
 
 async function rpc(nom: string, args: Record<string, unknown> = {}): Promise<Reponse<unknown>> {
   await attendre();
+  if (nom === 'modules_espace_marque') return ok({
+    createurs: fiche().option_createurs === true, studio: true, rapports: true, club: false, multimarque: false,
+  });
   const f = FONCTIONS[nom];
   if (!f) return echec(`Could not find the function public.${nom}`, 'PGRST202');
   try {

@@ -291,8 +291,11 @@ export async function getCampagnes(): Promise<Campagne[]> {
 /* Les vidéos des créateurs et les créas de l'agence arrivent dans la
    même liste : pour la marque, c'est la même question (« on diffuse
    ça ? »), et un seul compteur dit ce qui l'attend. */
-export async function getCreations(): Promise<Creation[]> {
-  const [videos, creas] = await Promise.all([lire(base.creations), lire(base.creasStudio)]);
+export async function getCreations(createurs: boolean, studio: boolean): Promise<Creation[]> {
+  const [videos, creas] = await Promise.all([
+    createurs ? lire(base.creations) : Promise.resolve([]),
+    studio ? lire(base.creasStudio) : Promise.resolve([]),
+  ]);
   return [...creas, ...videos].sort((a, b) => (a.deposeLe < b.deposeLe ? 1 : -1));
 }
 export async function getCreateurs(): Promise<Createur[]> {
