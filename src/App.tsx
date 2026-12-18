@@ -37,6 +37,10 @@ export function App() {
         <Route path="/rapports/:mois" element={<Rapport />} />
         <Route element={<Coquille />}>
           <Route index element={<Accueil />} />
+          <Route path="portefeuille/ensemble" element={null} />
+          <Route path="portefeuille/ensemble/performance" element={null} />
+          <Route path="portefeuille/boutique" element={null} />
+          <Route path="portefeuille/boutique/performance" element={null} />
           <Route path="outils" element={<Outils />} />
           <Route path="creations" element={<Creations />} />
           <Route path="createurs" element={<Createurs />} />
