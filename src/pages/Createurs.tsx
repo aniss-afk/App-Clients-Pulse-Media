@@ -149,13 +149,13 @@ export function Createurs() {
 
       <Rangee>
         {profils.length > 0 && <Selection profils={profils} onFait={recharger} />}
-        {createurs.length > 0 && <Bloc titre="Vos créateurs">
-            <Lignes>
+        {createurs.length > 0 && <Bloc titre="Équipe créative">
+            <details open={createurs.length<=3}><summary className="cursor-pointer text-sm text-ink-muted">{createurs.length} profil{createurs.length>1?'s':''} engagé{createurs.length>1?'s':''}</summary><Lignes>
               {createurs.map((c) => (
                 <Ligne key={c.id} avant={<Initiales nom={c.prenom} />} titre={c.prenom}
                   sous={[nomReseau(c.reseau) ?? c.compte, `${c.videosPubliees} vidéo${c.videosPubliees > 1 ? 's' : ''} en ligne`, c.ventes ? `${c.ventes} vente${c.ventes > 1 ? 's' : ''}` : null].filter(Boolean).join(' · ')} />
               ))}
-            </Lignes>
+            </Lignes></details>
         </Bloc>}
       </Rangee>
 

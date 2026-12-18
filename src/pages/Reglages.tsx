@@ -1,10 +1,10 @@
+import { Sections } from '../ui/Sections';
 import { FormEvent, ReactNode, useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
 import { Check, Loader2, LogOut, X } from 'lucide-react';
 import { useMoi } from '../auth/Porte';
 import { deconnecter, demanderNouveauMotDePasse, inviterCollegue } from '../auth/supabase';
-import { InvitationEnAttente, Membre, OUTILS, OutilMarque, ProfilMarque, annulerInvitationCollegue, enregistrerProfil, lireEquipe, lireOutils, lireProfil, lireRecapEmail, reglerRecapEmail, retirerCollegue, tvaDepuisSiren } from '../services/vue';
-import { Bloc, CHAMP, Champ, Etiquette, Ligne, Lignes, Rangee, Titre, Vide } from '../ui/qg';
+import { InvitationEnAttente, Membre, ProfilMarque, annulerInvitationCollegue, enregistrerProfil, lireEquipe, lireProfil, lireRecapEmail, reglerRecapEmail, retirerCollegue, tvaDepuisSiren } from '../services/vue';
+import { Bloc, CHAMP, Champ, Ligne, Lignes, Rangee, Titre, Vide } from '../ui/qg';
 
 /**
  * Réglages : la fiche de la marque, sa facturation, ses outils et son
@@ -14,12 +14,12 @@ import { Bloc, CHAMP, Champ, Etiquette, Ligne, Lignes, Rangee, Titre, Vide } fro
 export function Reglages() {
   const moi = useMoi();
   const [profil, setProfil] = useState<ProfilMarque | null>(null);
-  const [outils, setOutils] = useState<OutilMarque[]>([]);
+  const [onglet, changer] = useState("Marque");
   const [erreur, setErreur] = useState<string | null>(null);
   useEffect(() => {
     if (!moi?.clientId) return;
     lireProfil(moi.clientId).then(setProfil).catch((e) => setErreur((e as Error).message));
-    lireOutils().then(setOutils).catch(() => setOutils([]));
+
   }, [moi?.clientId]);
 
   const champ = (k: keyof ProfilMarque, extra: Record<string, unknown> = {}) => ({
@@ -33,7 +33,8 @@ export function Reglages() {
     <>
       <Titre titre="Réglages" />
       {erreur && <p role="alert" className="rounded-box bg-red-pale px-4 py-2.5 text-sm text-red-ink">{erreur}</p>}
-      <Rangee sens="gauche">
+      <Sections choix={['Marque','Facturation','Équipe']} actif={onglet} changer={changer}/>
+      {onglet==='Marque' && <Rangee sens="gauche">
         <Carte titre="Votre marque" profil={profil} cles={['nom', 'site', 'contact', 'telephone', 'taux_marge', 'objectif_mois', 'budget_mois']}>
           <Champ libelle="Nom de la marque"><input {...champ('nom')} /></Champ>
           <Champ libelle="Site"><input {...champ('site', { inputMode: 'url' })} /></Champ>
@@ -45,6 +46,7 @@ export function Reglages() {
         </Carte>
         <Bloc titre="Compte">
           <Lignes>
+            <Ligne titre="Connexions" vers="/outils" />
             <Ligne titre={moi?.nom ?? moi?.email} sous={moi?.email} />
             <MotDePasse email={moi?.email ?? ''} />
             <RecapEmail />
@@ -55,8 +57,8 @@ export function Reglages() {
             } />
           </Lignes>
         </Bloc>
-      </Rangee>
-      <Rangee sens="droite">
+      </Rangee>}
+      {onglet==='Facturation' && <div className="w-full max-w-3xl">
         <Carte titre="Facturation" profil={profil} cles={['raison_sociale', 'siret', 'tva_intracom', 'adresse_facturation', 'email_facturation']} uneColonne
           avant={(p) => ({ ...p, tva_intracom: p.tva_intracom || tvaDepuisSiren(p.siret.replace(/\D/g, '').slice(0, 9)) || '' })}>
           <Champ libelle="Raison sociale" plein><input {...champ('raison_sociale')} /></Champ>
@@ -65,20 +67,8 @@ export function Reglages() {
           <Champ libelle="Adresse de facturation" plein><input {...champ('adresse_facturation')} /></Champ>
           <Champ libelle="E-mail de facturation" plein><input {...champ('email_facturation', { type: 'email' })} /></Champ>
         </Carte>
-        {outils.length > 0 && <Bloc titre="Vos outils" action={<Link to="/outils" className="rounded-pill border border-line px-3.5 py-1.5 text-sm">Gérer</Link>}>
-            <Lignes>
-              {outils.map((o) => (
-                <Ligne key={o.outil} titre={OUTILS[o.outil].nom} sous={OUTILS[o.outil].detail} fin={
-                  o.etat === 'relie'
-                    ? <span title="Relié" aria-label="Relié" className="grid h-[30px] w-[30px] place-items-center rounded-pill bg-inset"><Check className="h-4 w-4" strokeWidth={2.4} aria-hidden /></span>
-                    : o.etat === 'envoye' ? <Etiquette ton="gris">Envoyé à l’agence</Etiquette>
-                    : <Etiquette ton="orange">À relier</Etiquette>
-                } />
-              ))}
-            </Lignes>
-        </Bloc>}
-      </Rangee>
-      <Equipe />
+      </div>}
+      {onglet==='Équipe' && <Equipe />}
     </>
   );
 }

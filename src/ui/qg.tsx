@@ -60,10 +60,10 @@ export interface Chiffre { libelle: string; valeur: string; sous?: string; ecart
 export function Chiffres({ items }: { items: Chiffre[] }) {
   return (
     <div data-kpis="" role="region" aria-label="Chiffres clés" tabIndex={0}
-      className="grid min-w-0 max-w-full snap-x grid-flow-col auto-cols-[minmax(min(88%,202px),1fr)] gap-2.5 overflow-x-auto overscroll-x-contain pb-1 print:grid-flow-row print:grid-cols-3 print:overflow-visible">
+      className="grid min-w-0 max-w-full snap-x grid-flow-col auto-cols-[minmax(min(88%,188px),1fr)] gap-2.5 overflow-x-auto overscroll-x-contain pb-1 print:grid-flow-row print:grid-cols-3 print:overflow-visible">
       {items.map((c) => (
-        <div key={c.libelle} className="min-w-0 snap-start rounded-card bg-paper px-4 py-3.5 last:snap-end">
-          <p className="text-sm text-ink-faint">{c.libelle}</p>
+        <div key={c.libelle} className="min-w-0 snap-start rounded-card bg-paper px-5 py-4 last:snap-end">
+          <p className="text-sm text-ink-muted">{c.libelle}</p>
           <div className="flex flex-wrap items-center gap-x-2.5">
             <span className="break-words text-[clamp(22px,1.9vw,28px)] font-bold leading-tight tracking-[-0.02em] tabular-nums">{c.valeur}</span>
             <Ecart valeur={c.ecart ?? null} inverse={c.inverse} />

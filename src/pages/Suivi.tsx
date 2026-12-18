@@ -1,3 +1,4 @@
+import { Sections } from '../ui/Sections';
 import { FormEvent, useMemo, useState } from 'react';
 import { useDonnees } from '../donnees';
 import { NOM_CANAL, envoyerDemande, repondreSuivi, type SuiviClient } from '../services/espaceClient';
@@ -13,6 +14,7 @@ const ETAT_DEMANDE: Record<string, string> = { envoyee: 'Envoyée', prise_en_com
  * c'est lui qui rend le futur crédible.
  */
 export function Suivi() {
+  const [section,changer]=useState('Échanges');
   const { ca, metriques, creations, etapes, actions, campagnes, chargement, suivi, rapports, recharger, documents, demandes } = useDonnees();
   const produitDe = useMemo(() => new Map(campagnes.map((c) => [c.id, c.produit])), [campagnes]);
   const aujourdHui = new Date().toISOString().slice(0, 10);
@@ -37,7 +39,9 @@ export function Suivi() {
 
   return (
     <>
-      <Titre titre="Suivi" />
+      <Titre titre="Suivi agence" />
+      <Sections choix={['Échanges',...(fait.length+arrive.length>0?['Activité']:[]),...(moisRapports.length+rapports.length+campagnes.length+documents.length>0?['Archives']:[])]} actif={section} changer={changer}/>
+      {section==='Échanges' && <>
 
       {ouvertes.length > 0 && (
         <Bloc titre="On attend votre réponse">
@@ -45,18 +49,20 @@ export function Suivi() {
         </Bloc>
       )}
 
-      <Rangee>
-        {fait.length > 0 && <Bloc titre="Ce qu’on a fait">
-            <Lignes>{fait.slice(0, 12).map((l) => <Ligne key={l.cle} titre={l.titre} sous={l.sous || undefined} fin={dateCourte(l.date)} />)}</Lignes>
+        <Demandes demandes={demandes} onFait={recharger} />
+      </>}
+      {section==='Activité' && <Rangee>
+        {fait.length > 0 && <Bloc titre="Terminé">
+            <Lignes>{fait.map((l) => <Ligne key={l.cle} titre={l.titre} sous={l.sous || undefined} fin={dateCourte(l.date)} />)}</Lignes>
         </Bloc>}
-        {arrive.length > 0 && <Bloc titre="Ce qui arrive">
+        {arrive.length > 0 && <Bloc titre="À venir">
             <Lignes>{arrive.map((e) => (
               <Ligne key={e.id} titre={e.titre} sous={e.campagneId ? produitDe.get(e.campagneId) : undefined}
                 fin={e.statut === 'en_cours' ? <span className="flex items-center gap-2"><Etiquette ton="noir">En cours</Etiquette>{dateCourte(e.date)}</span> : dateCourte(e.date)} />
             ))}</Lignes>
         </Bloc>}
-      </Rangee>
-
+      </Rangee>}
+      {section==='Archives' && <>
       <Rangee sens="droite">
         {moisRapports.length + rapports.length > 0 && <Bloc titre="Rapports mensuels">
             <Lignes>
@@ -68,7 +74,7 @@ export function Suivi() {
               ))}
             </Lignes>
         </Bloc>}
-        <Demandes demandes={demandes} onFait={recharger} />
+
       </Rangee>
 
       <Rangee>
@@ -90,6 +96,7 @@ export function Suivi() {
             </Lignes>
         </Bloc>}
       </Rangee>
+      </>}
     </>
   );
 }

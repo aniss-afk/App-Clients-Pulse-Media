@@ -11,7 +11,7 @@ import { VignetteCrea } from '../ui/VignetteCrea';
 import { Bloc, Etiquette, Ligne, Lignes, Rangee, Titre, Vide } from '../ui/qg';
 
 /**
- * Créations : ce qui attend la marque, ce qui a été livré ce mois-ci,
+ * Créations : ce qui attend la marque, les autres livraisons,
  * ce qui vend et ce qui est en ligne (maquette validée le 07/12).
  *
  * Chaque vidéo porte le prénom de qui l'a tournée : la marque paie ces
@@ -27,16 +27,17 @@ export function Creations() {
   const [brief, setBrief] = useState<BriefMarque | null>(null);
   const [enCours, setEnCours] = useState<string | null>(null);
   const [erreur, setErreur] = useState<string | null>(null);
+  const [tri,trier] = useState('ventes');
 
   if (chargement) return <Vide>Chargement…</Vide>;
 
   const briefsAttente = briefs.filter((b) => b.statut === 'a_valider');
   const attente = creations.filter((c) => c.statut === 'a_valider');
-  const ceMois = new Date().toISOString().slice(0, 7);
-  const livrees = creations.filter((c) => c.statut !== 'a_valider' && c.deposeLe.slice(0, 7) === ceMois)
+
+  const livrees = creations.filter((c) => c.statut !== 'a_valider' && c.statut !== 'en_ligne')
     .sort((a, b) => (a.deposeLe < b.deposeLe ? 1 : -1));
   const enLigne = creations.filter((c) => c.statut === 'en_ligne').sort((a, b) => b.vues - a.vues);
-  const vend = enLigne.filter((c) => c.ventes > 0).sort((a, b) => b.ventes - a.ventes).slice(0, 5);
+  if (tri === 'ventes') enLigne.sort((a,b)=>b.ventes-a.ventes);
 
   async function valider(c: Creation) {
     setEnCours(c.id);
@@ -78,7 +79,7 @@ export function Creations() {
               ))}
             </Lignes>
         </Bloc>}
-        {livrees.length > 0 && <Bloc titre="Livrées ce mois">
+        {livrees.length > 0 && <Bloc titre="Hors ligne">
             <Lignes>
               {livrees.map((c) => (
                 <Ligne key={c.id} titre={c.titre} sous={c.motif ? `${c.statut === 'refusee' ? 'Refusée' : 'Reprise demandée'} : ${c.motif}` : c.createur ?? 'Pulse'}
@@ -87,10 +88,12 @@ export function Creations() {
             </Lignes>
         </Bloc>}
       </Rangee>
-
-      {vend.length > 0 && <Bloc titre="Ce qui vend"><Grille creas={vend} ventes /></Bloc>}
-
-      {enLigne.length > 0 && <Bloc titre="En ligne"><Grille creas={enLigne} /></Bloc>}
+      {enLigne.length>0 && <Bloc titre={`En ligne · ${enLigne.length}`} action={
+        <select className="rounded-pill border border-line bg-paper px-3 py-2 text-sm" aria-label="Classer les créations" value={tri} onChange={e=>trier(e.target.value)}>
+          <option value="ventes">Par ventes</option><option value="vues">Par vues</option>
+        </select>}>
+        <Grille creas={enLigne} ventes />
+      </Bloc>}
 
       {aRevoir && <PanneauReprise creation={aRevoir} onFermer={() => setARevoir(null)} onFait={recharger} />}
     </>
@@ -104,7 +107,7 @@ function Grille({ creas, ventes = false }: { creas: Creation[]; ventes?: boolean
         <div key={c.id} className="flex min-w-0 flex-col gap-1.5">
           <VignetteCrea creation={c} />
           <p className="mt-0.5 text-sm font-medium leading-snug">{c.titre}</p>
-          {ventes && <p className="text-[13px] tabular-nums"><b className="font-medium">{nombre(c.ventes)} vente{c.ventes > 1 ? 's' : ''}</b></p>}
+          {ventes && c.ventes>0 && <p className="text-[13px] tabular-nums"><b className="font-medium">{nombre(c.ventes)} vente{c.ventes > 1 ? 's' : ''}</b></p>}
           <p className="text-[13px] text-ink-faint tabular-nums">
             {c.vues ? `${compact(c.vues)} vues` : 'Pas encore relevé'}{` · ${c.createur ?? 'Pulse'}`}
           </p>

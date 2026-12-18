@@ -1,3 +1,4 @@
+import { aRelierParLaMarque } from '../services/blocs';
 import { useReleve } from '../services/useReleve';
 import { FormEvent, useEffect, useState } from 'react';
 import { Check, Loader2 } from 'lucide-react';
@@ -21,13 +22,13 @@ export function Outils() {
   };
   return (
     <>
-      <Titre titre="Vos outils" />
+      <Titre titre="Connexions" />
       {typeof retour==='string' && <p role="alert" className="text-sm text-red-ink">{retour}</p>}
       {retour && typeof retour==='object'
         ? <ChoixRegie choix={retour} fermer={fermer}/>
         : <>
           {erreur && <p role="alert" className="text-sm text-red-ink">{erreur}</p>}
-          {outils?.length ? <Bloc titre="Comptes et accès"><ListeOutils outils={outils} onChange={relire} /></Bloc>
+          {outils?.length ? <Bloc titre="Comptes de la marque"><ListeOutils outils={outils} onChange={relire} /></Bloc>
             : !erreur && <Vide>{outils ? 'Les comptes à relier apparaîtront ici dès que votre équipe les aura sélectionnés.' : 'Chargement…'}</Vide>}
         </>}
     </>
@@ -39,7 +40,7 @@ export function ListeOutils({ outils, onChange }: { outils: OutilMarque[]; onCha
   const [ouvert, setOuvert] = useState<Outil | null>(null);
   return (
     <div className="flex flex-col divide-y divide-line">
-      {outils.map((o) => (
+      {[...outils].sort((a,b)=>Number(aRelierParLaMarque(b))-Number(aRelierParLaMarque(a))).map((o) => (
         <LigneOutil key={o.outil} o={o} ouvert={ouvert === o.outil} onOuvrir={() => setOuvert(ouvert === o.outil ? null : o.outil)} onFait={() => { setOuvert(null); onChange(); }} />
       ))}
     </div>

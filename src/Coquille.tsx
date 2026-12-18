@@ -28,6 +28,8 @@ function Menu() {
   const moi = useMoi();
   const etat = useContext(Espace)!;
   const { pathname, search } = useLocation();
+  const periode = new URLSearchParams(search).get('periode');
+  const filtre = periode && /^(7|28|30|90|mois)$/.test(periode) ? '?periode='+periode : '';
   const racine = pathname.replace(/\/performance$/, '');
   const { creations, briefs, profils } = useDonnees();
   const [outilsAFaire, setOutilsAFaire] = useState(0);
@@ -42,12 +44,12 @@ function Menu() {
     { vers: racine + search, nom: 'Vue d’ensemble', Icone: LayoutGrid, n: 0, fin: true },
     { vers: racine + '/performance' + search, nom: 'Performances', Icone: BarChart3, n: 0 },
   ] : [
-    { vers: '/', nom: 'Vue d’ensemble', Icone: LayoutGrid, n: 0, fin: true },
-    { vers: '/performance', nom: 'Performances', Icone: BarChart3, n: 0 },
+    { vers: '/' + filtre, nom: 'Vue d’ensemble', Icone: LayoutGrid, n: 0, fin: true },
+    { vers: '/performance' + filtre, nom: 'Performances', Icone: BarChart3, n: 0 },
     { vers: '/creations', nom: 'Créations', Icone: Clapperboard, n: aValider },
     { vers: '/createurs', nom: 'Créateurs', Icone: Users, n: aTrancher },
-    { vers: '/suivi', nom: 'Suivi', Icone: Route, n: 0 },
-    { vers: '/outils', nom: 'Vos outils', Icone: Plug, n: outilsAFaire },
+    { vers: '/suivi', nom: 'Suivi agence', Icone: Route, n: 0 },
+    { vers: '/outils', nom: 'Connexions', Icone: Plug, n: outilsAFaire },
   ];
   const lien = ({ isActive }: { isActive: boolean }) =>
     cn('group flex flex-none items-center gap-3 whitespace-nowrap rounded-box px-3 py-2.5 font-medium',
@@ -55,7 +57,7 @@ function Menu() {
 
   return (
     <aside className="print:hidden flex min-w-0 flex-wrap items-center gap-1.5 rounded-card bg-inset p-2.5 md:sticky md:top-4 md:h-[calc(100svh-32px)] md:flex-col md:flex-nowrap md:items-stretch md:rounded-panel md:px-3 md:py-4">
-      <div className="flex items-center gap-2 px-2.5 py-1 md:pb-3.5"><Logo />{!etat.secondaire && <Cloche className="md:ml-auto" />}</div>
+      <div className="flex items-center gap-1 px-1 py-1 md:gap-2 md:px-2.5 md:pb-3.5"><Logo className="max-md:h-4" />{!etat.secondaire && <Cloche className="md:ml-auto" />}</div>
       {etat.groupe ? <ChoixMarque groupe={etat.groupe} /> : etat.secondaire ? <span className="px-3">Mes marques</span> : (
         <div className="ml-auto flex items-center gap-2.5 rounded-box border border-line bg-paper px-3 py-2 font-medium md:ml-0 md:mb-2.5">
         <span className="grid h-[26px] w-[26px] flex-none place-items-center rounded-lg bg-ink text-xs font-bold text-paper">{nom.slice(0, 2).toUpperCase()}</span>
