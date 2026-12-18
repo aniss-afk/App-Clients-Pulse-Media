@@ -34,13 +34,14 @@ export function Reglages() {
       <Titre titre="Réglages" />
       {erreur && <p role="alert" className="rounded-box bg-red-pale px-4 py-2.5 text-sm text-red-ink">{erreur}</p>}
       <Rangee sens="gauche">
-        <Carte titre="Votre marque" profil={profil} cles={['nom', 'site', 'contact', 'telephone', 'taux_marge', 'objectif_mois']}>
+        <Carte titre="Votre marque" profil={profil} cles={['nom', 'site', 'contact', 'telephone', 'taux_marge', 'objectif_mois', 'budget_mois']}>
           <Champ libelle="Nom de la marque"><input {...champ('nom')} /></Champ>
           <Champ libelle="Site"><input {...champ('site', { inputMode: 'url' })} /></Champ>
           <Champ libelle="Contact principal"><input {...champ('contact')} /></Champ>
           <Champ libelle="Téléphone"><input {...champ('telephone', { inputMode: 'tel' })} /></Champ>
           <Champ libelle="Taux de marge brute (%)"><input {...champ('taux_marge', { inputMode: 'decimal', placeholder: 'ex. 60' })} /></Champ>
           <Champ libelle="Objectif de ventes du mois (€)"><input {...champ('objectif_mois', { inputMode: 'decimal', placeholder: 'ex. 25000' })} /></Champ>
+          <Champ libelle="Budget publicitaire prévu ce mois (€)" plein><input {...champ('budget_mois', { inputMode: 'decimal' })} /></Champ>
         </Carte>
         <Bloc titre="Compte">
           <Lignes>

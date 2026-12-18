@@ -2,7 +2,7 @@ import { FormEvent, useEffect, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import { Eye, EyeOff, Loader2 } from 'lucide-react';
 import { cn } from '../lib';
-import { Invitation as Lien, accepterInvitation, activerInvitation, messageErreur, supabase, verifierInvitation } from './supabase';
+import { Invitation as Lien, accepterInvitation, activerInvitation, messageErreur, moi, supabase, verifierInvitation } from './supabase';
 import { OutilMarque, chercherSiret, enregistrerProfil, lireOutils, tvaDepuisSiren } from '../services/vue';
 import { ListeOutils } from '../pages/Outils';
 import { CHAMP, Champ, Logo } from '../ui/qg';
@@ -11,7 +11,7 @@ import { CHAMP, Champ, Logo } from '../ui/qg';
  * L'ouverture d'un espace marque, par le lien unique reçu par e-mail.
  *
  * Quatre étapes : l'accès (mot de passe), la société (pour les
- * factures), la boutique (marge et objectifs), les outils que l'agence
+ * factures), le site de la boutique, les outils que l'agence
  * a demandé de relier. Seule la première est obligatoire : le compte
  * existe dès qu'elle est faite, et tout le reste peut attendre
  * (« Plus tard »), puis se reprendre dans Réglages et Vos outils.
@@ -41,10 +41,29 @@ export function Invitation({ onEntre }: { onEntre: () => void }) {
   const [raison, setRaison] = useState('');
   const [adresse, setAdresse] = useState('');
   const [emailFacturation, setEmailFacturation] = useState('');
-  const [site, setSite] = useState('');
-  const [marge, setMarge] = useState('');
-  const [objectif, setObjectif] = useState('');
-  const [budget, setBudget] = useState('');
+  const [siteSaisi, setSite] = useState<string | null>(null);
+  const [siteInitial, setSiteInitial] = useState('');
+  const site = siteSaisi ?? siteInitial;
+  const [autreMarque, setAutreMarque] = useState('');
+
+  const accesCree = etape > 0;
+
+  // Une fois connecté seulement. Le serveur décide des marques accessibles.
+  useEffect(() => {
+    if (!accesCree) return;
+    let actif = true;
+    void (async () => {
+      const profil = await moi();
+      if (!profil?.clientId) return;
+      const { data } = await supabase.from('clients').select('site').eq('id', profil.clientId).maybeSingle();
+      if (actif && data?.site) setSiteInitial(data.site);
+    })().catch(() => { /* Le site reste facultatif. */ });
+    void (async () => {
+      const { data } = await supabase.rpc('mon_portefeuille_marques', { p_detail: false });
+      if (actif && data?.marques?.length === 2) setAutreMarque(data.marques[1].nom);
+    })().catch(() => { /* Repli sur la boutique principale. */ });
+    return () => { actif = false; };
+  }, [accesCree]);
 
   useEffect(() => {
     let vivant = true;
@@ -114,8 +133,8 @@ export function Invitation({ onEntre }: { onEntre: () => void }) {
           siret: n, raison_sociale: raison, adresse_facturation: adresse, email_facturation: emailFacturation,
           tva_intracom: tvaDepuisSiren(n.slice(0, 9)) ?? '',
         });
-      } else if (etape === 2) {
-        await enregistrerProfil({ site, taux_marge: marge, objectif_mois: objectif, budget_mois: budget });
+      } else if (etape === 2 && siteSaisi?.trim() && site.trim() !== siteInitial) {
+        await enregistrerProfil({ site: site.trim() });
       }
       await suivante();
     } catch (err) {
@@ -141,6 +160,7 @@ export function Invitation({ onEntre }: { onEntre: () => void }) {
   }
 
   const etapes = ETAPES.slice(0, derniere + 1);
+  if (autreMarque) etapes[2] = 'Vos boutiques';
   return (
     <Cadre>
       <form onSubmit={continuer} noValidate className="grid w-full max-w-[680px] gap-5 rounded-panel bg-paper p-5 sm:p-8">
@@ -196,15 +216,16 @@ export function Invitation({ onEntre }: { onEntre: () => void }) {
         {etape === 2 && (
           <>
             <div>
-              <h1 className="text-[28px] font-medium tracking-[-0.02em]">Votre boutique</h1>
-              <p className="text-sm text-ink-faint">Pour juger vos résultats sur votre rentabilité, pas sur une moyenne</p>
+              <h1 className="text-[28px] font-medium tracking-[-0.02em]">{etapes[2]}</h1>
+              {autreMarque && (
+                <p className="mt-1 text-sm text-ink-muted">
+                  <strong className="font-medium text-ink">{autreMarque}</strong> est déjà rattachée à votre compte. Vous pourrez changer de boutique dans le menu.
+                </p>
+              )}
             </div>
-            <div className="grid gap-3.5 sm:grid-cols-2">
-              <Champ libelle="Site" plein><input value={site} onChange={(e) => setSite(e.target.value)} inputMode="url" className={CHAMP} /></Champ>
-              <Champ libelle="Taux de marge brute (%)"><input value={marge} onChange={(e) => setMarge(e.target.value)} inputMode="decimal" placeholder="ex. 60" className={CHAMP} /></Champ>
-              <Champ libelle="Objectif de ventes par mois (€)"><input value={objectif} onChange={(e) => setObjectif(e.target.value)} inputMode="decimal" placeholder="ex. 25000" className={CHAMP} /></Champ>
-              <Champ libelle="Budget pub par mois (€)"><input value={budget} onChange={(e) => setBudget(e.target.value)} inputMode="decimal" placeholder="ex. 5000" className={CHAMP} /></Champ>
-            </div>
+            <Champ libelle={`Site de ${lien.marque}`}>
+              <input value={site} onChange={(e) => setSite(e.target.value)} inputMode="url" placeholder="exemple.fr" className={CHAMP} />
+            </Champ>
           </>
         )}
 
