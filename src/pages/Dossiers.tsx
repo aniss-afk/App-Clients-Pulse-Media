@@ -1,0 +1,658 @@
+import { useEffect, useRef, useState } from 'react';
+import { Link, Navigate, useSearchParams } from 'react-router-dom';
+import {
+  ArrowLeft,
+  ArrowUpRight,
+  Boxes,
+  Check,
+  ChevronLeft,
+  ChevronRight,
+  ClipboardCheck,
+  Copy,
+  FileCheck2,
+  History,
+  Mail,
+  PackageCheck,
+  RefreshCw,
+  ScanLine,
+  Search,
+  Send,
+  Ticket,
+  Truck,
+  UserSquare,
+  Wallet,
+} from 'lucide-react';
+import { nomCanal } from '../services/tradeMesures';
+import { Titre } from '../ui/qg';
+import { noms, useTrade, type Equipe, type Fiche, type Operation, type Etape } from '../services/trade';
+import {
+  actif,
+  attente,
+  dansFiltre,
+  date,
+  depuis,
+  evenements,
+  initiales,
+  jour,
+  libelleFiltre,
+  libelles,
+  normaliser,
+  priorite,
+  priorites,
+  relancer,
+  statut,
+  traiter,
+} from './dossiersMetier';
+import { Traitement, type Saisies } from './dossiersTraitement';
+import './dossiers.css';
+
+const onglets = [
+  ['action', 'Traitement', ClipboardCheck],
+  ['mail', 'E-mail', Mail],
+  ['colis', 'Colis', Truck],
+  ['contact', 'Contact', UserSquare],
+  ['journal', 'Journal', History],
+] as const;
+type Onglet = (typeof onglets)[number][0];
+const parcours = [
+  ['Étiquette', Ticket, ['etiquette']],
+  ['Dépôt', Boxes, ['attente']],
+  ['Transit', Truck, ['transit']],
+  ['Réception', PackageCheck, ['fiche']],
+  ['Expertise', ScanLine, ['compter', 'publier']],
+  ['Offre', Send, ['offre']],
+  ['Contrôle', FileCheck2, ['controle']],
+  ['Règlement', Wallet, ['regler', 'regle']],
+] as const;
+const taille = 12;
+const sourceDe = (d: Fiche) => (d.canal?.trim() ? nomCanal(d.canal) : 'Non identifié');
+function Suivi({ d }: { d: Fiche }) {
+  const ref = useRef<HTMLOListElement>(null);
+  const retour = d.etape === 'retour' || d.etape === 'renvoye';
+  const etapes = retour
+    ? [
+        ...parcours.filter(([, , codes]) =>
+          d.historique?.some((h) => (codes as readonly string[]).includes(h.etat)),
+        ),
+        ['Retour', Truck, ['retour']] as const,
+        ['Expédié', PackageCheck, ['renvoye']] as const,
+      ]
+    : parcours;
+  const index = etapes.findIndex(([, , codes]) => (codes as readonly string[]).includes(d.etape));
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const centrer = () => {
+      const actif = el.children[index] as HTMLElement | undefined;
+      if (actif) el.scrollLeft = actif.offsetLeft - (el.clientWidth - actif.offsetWidth) / 2;
+    };
+    centrer();
+    const obs = new ResizeObserver(centrer);
+    obs.observe(el);
+    return () => obs.disconnect();
+  }, [d.uid, index]);
+  return (
+    <ol className="df-track" ref={ref} aria-label="Étapes du dossier" tabIndex={0}>
+      {etapes.map(([titre, I, codes], i) => {
+        const realise =
+          d.historique?.some((h) => (codes as readonly string[]).includes(h.etat)) ||
+          (titre === 'Réception' && d.recu) ||
+          (titre === 'Dépôt' && d.depotDeclare);
+        return (
+          <li key={titre} data-fait={i < index && !!realise} aria-current={i === index ? 'step' : undefined}>
+            <div>
+              <I size={17} strokeWidth={1.7} />
+              {i < index && realise && (
+                <i>
+                  <Check size={10} />
+                </i>
+              )}
+            </div>
+            <span>{titre}</span>
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
+
+export function Dossiers() {
+  const trade = useTrade();
+  const [params] = useSearchParams();
+  if (!trade.autorise) return <Navigate to="/" replace />;
+  if (!trade.data)
+    return (
+      <div className="df-main">
+        <Titre titre="Dossiers" />
+        <p role={trade.erreur ? 'alert' : 'status'}>
+          {!trade.configure
+            ? 'Le service des dossiers n’est pas encore relié à cet espace.'
+            : trade.erreur || 'Chargement des dossiers…'}
+        </p>
+        {trade.erreur && (
+          <button className="df-text" onClick={trade.actualiser}>
+            Réessayer
+          </button>
+        )}
+      </div>
+    );
+  return <Tableau key={params.toString()} equipe={trade.data} trade={trade} />;
+}
+
+function Tableau({ equipe, trade }: { equipe: Equipe; trade: ReturnType<typeof useTrade> }) {
+  const [p] = useSearchParams();
+  const ds = equipe.dossiers;
+  const id = p.get('id');
+  const parId = ds.find((x) => x.uid === id || x.id === id);
+  const initial = (p.get('filtre') || '').slice(0, 200);
+  const [filtre, filtrer] = useState(
+    initial && libelleFiltre(initial) ? initial : parId && !actif(parId) ? 'tout' : 'actifs',
+  );
+  const [canal, source] = useState(p.get('canal') || '');
+  const [dates, borner] = useState(!!(p.get('du') || p.get('au')));
+  const [selection, select] = useState(parId?.uid);
+  const [mobile, deplier] = useState(!!parId);
+  const [q, chercher] = useState('');
+  const [page, tourner] = useState(0);
+  const [tab, onglet] = useState<Onglet>(filtre === 'relance' ? 'mail' : 'action');
+  const [attenteEnvoi, patienter] = useState(false);
+  const [message, notifier] = useState('');
+  const [erreur, signaler] = useState('');
+  const panneau = useRef<HTMLDivElement>(null);
+  const verrou = useRef(false);
+  const saisies = useRef<Saisies>(new Map());
+  const courriels = useRef(new Map<string, string>());
+  const sur = p.get('sur') || 'cree',
+    du = p.get('du') || '',
+    au = p.get('au') || '';
+  const terme = normaliser(q);
+  const file = filtre === 'actions' || filtre === 'relance';
+  const lignes = ds.filter((x) => {
+    if (!dansFiltre(x, filtre) || (canal && canal !== sourceDe(x))) return false;
+    if (dates) {
+      const quand = jour(
+        sur === 'cree'
+          ? x.cree
+          : sur === 'recu'
+            ? x.recu
+            : sur === 'modifie'
+              ? x.modifie
+              : x.historique?.find((h) => h.action === sur)?.date,
+      );
+      if (!quand || (du && quand < du) || (au && quand > au)) return false;
+    }
+    return (
+      !terme ||
+      normaliser([x.id, x.nom, x.contact, statut(x), ...Object.values(x.envoi)].join(' ')).includes(terme)
+    );
+  });
+  if (file) lignes.sort((a, b) => Date.parse(depuis(a)) - Date.parse(depuis(b)));
+  if (filtre === 'recents') lignes.sort((a, b) => Date.parse(b.cree) - Date.parse(a.cree));
+  const pages = Math.max(1, Math.ceil(lignes.length / taille)),
+    i = Math.min(page, pages - 1);
+  const liste = lignes.slice(i * taille, (i + 1) * taille);
+  const d = ds.find((x) => x.uid === selection) ?? liste[0];
+  const index = lignes.findIndex((x) => x.uid === d?.uid);
+  const suivante = lignes[index + 1] ?? (lignes.length > 1 ? lignes[0] : null);
+  const bloque = attenteEnvoi || trade.chargement;
+  const canaux =
+    canal || ds.some((x) => x.canal?.trim())
+      ? Array.from(new Set([canal, ...ds.map(sourceDe)].filter(Boolean)))
+      : [];
+  const retour = new URLSearchParams();
+  for (const k of ['periode', 'vue']) if (p.has(k)) retour.set(k, p.get(k)!);
+  const groupes = [...Object.keys(priorites), ...Object.keys(noms)];
+  if (!groupes.includes(filtre)) groupes.push(filtre);
+  useEffect(() => {
+    if (index < 0 || !selection) return;
+    tourner(Math.floor(index / taille));
+  }, [selection, index]);
+  useEffect(() => {
+    const el = panneau.current;
+    if (!el || !selection || el.clientWidth < 760) return;
+    const row = el.querySelector('.df-selected'),
+      list = el.querySelector('.df-list');
+    if (row && list) {
+      const r = row.getBoundingClientRect(),
+        l = list.getBoundingClientRect();
+      if (r.top < l.top) list.scrollTop -= l.top - r.top;
+      else if (r.bottom > l.bottom) list.scrollTop += r.bottom - l.bottom;
+    }
+  }, [selection, i]);
+  function ouvrir(x: Fiche, t: Onglet) {
+    if (verrou.current) return;
+    if (d?.uid !== x.uid) {
+      signaler('');
+      notifier('');
+    }
+    select(x.uid);
+    onglet(t);
+    deplier(true);
+    if (
+      panneau.current &&
+      (panneau.current.clientWidth < 760 || panneau.current.getBoundingClientRect().top < 0)
+    )
+      panneau.current.scrollIntoView({ block: 'start' });
+  }
+  function reset(f: string, n = 0) {
+    if (verrou.current) return;
+    filtrer(f);
+    select(undefined);
+    deplier(false);
+    onglet(f === 'relance' ? 'mail' : 'action');
+    tourner(n);
+    signaler('');
+    notifier('');
+  }
+  function prioriser(f: string) {
+    source('');
+    chercher('');
+    borner(false);
+    reset(f);
+  }
+  async function executer(op: Operation, libelle: string) {
+    if (!d || verrou.current) return;
+    verrou.current = true;
+    patienter(true);
+    select(d.uid);
+    signaler('');
+    notifier('');
+    try {
+      await trade.appliquer(d, op);
+      saisies.current.delete(d.uid + '-' + d.rev);
+      courriels.current.delete(d.uid + '-' + d.rev);
+      notifier('Enregistré · ' + libelle);
+    } catch (e) {
+      signaler(e instanceof Error ? e.message : 'Action non confirmée. Vérifiez le dossier.');
+    } finally {
+      verrou.current = false;
+      patienter(false);
+    }
+  }
+  return (
+    <div className="df-main">
+      <Titre
+        titre="Dossiers"
+        action={
+          <button className="df-text" disabled={bloque} onClick={trade.actualiser}>
+            <RefreshCw size={15} />
+            {trade.chargement ? 'Actualisation…' : 'Actualiser'}
+          </button>
+        }
+      />
+      {p.get('origine') === 'perf' && (
+        <Link className="df-text" to={'/portefeuille/boutique/performance?' + retour.toString()}>
+          <ArrowLeft size={15} />
+          Retour aux performances
+        </Link>
+      )}
+      {!ds.length ? (
+        <p>Aucun dossier vendeur pour le moment.</p>
+      ) : (
+        <div ref={panneau} className={'df-grid' + (mobile && d ? ' df-open' : '')}>
+          <section className="df-index">
+            <fieldset disabled={attenteEnvoi} className="df-find">
+              <nav aria-label="Priorités">
+                {(
+                  [
+                    ['actions', 'À traiter', traiter],
+                    ['relance', 'À relancer', relancer],
+                  ] as const
+                ).map(([v, n, test]) => (
+                  <button
+                    key={v}
+                    aria-pressed={filtre === v}
+                    onClick={() => prioriser(filtre === v ? 'actifs' : v)}
+                  >
+                    {n}
+                    <b>{ds.filter(test).length}</b>
+                  </button>
+                ))}
+              </nav>
+              <label>
+                <Search size={16} />
+                <input
+                  aria-label="Rechercher un dossier"
+                  placeholder="Nom, e-mail, n° de suivi…"
+                  value={q}
+                  type="search"
+                  onChange={(ev) => {
+                    chercher(ev.target.value);
+                    if (!q && ev.target.value) {
+                      source('');
+                      borner(false);
+                      reset('tout');
+                    } else reset(filtre);
+                  }}
+                />
+              </label>
+              <div>
+                <label>
+                  <select
+                    aria-label="État des dossiers"
+                    value={filtre}
+                    onChange={(ev) => reset(ev.target.value)}
+                  >
+                    {groupes.map((k) => (
+                      <option key={k} value={k}>
+                        {libelleFiltre(k)}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                {canaux.length > 0 && (
+                  <label>
+                    <select
+                      aria-label="Canal"
+                      value={canal}
+                      onChange={(ev) => {
+                        source(ev.target.value);
+                        reset(filtre);
+                      }}
+                    >
+                      <option value="">Tous canaux</option>
+                      {canaux.map((c) => (
+                        <option key={c}>{c}</option>
+                      ))}
+                    </select>
+                  </label>
+                )}
+              </div>
+              {dates && (
+                <button
+                  className="df-text"
+                  onClick={() => {
+                    borner(false);
+                    reset(filtre);
+                  }}
+                >
+                  {du} – {au} · Retirer la période
+                </button>
+              )}
+            </fieldset>
+            <div className="df-list" key={[i, filtre, canal, q].join(':')}>
+              {liste.map((x) => (
+                <div key={x.uid} className={'df-card' + (x.uid === d?.uid ? ' df-selected' : '')}>
+                  <button
+                    className="df-select"
+                    disabled={attenteEnvoi}
+                    aria-label={'Dossier ' + x.id}
+                    onClick={() => ouvrir(x, filtre === 'relance' ? 'mail' : 'action')}
+                  >
+                    <span className="df-avatar">{initiales(x.nom)}</span>
+                    <span>
+                      <b>{x.nom}</b>
+                      <small>{file ? priorite(x) : statut(x)}</small>
+                      <small>{x.id}</small>
+                    </span>
+                    {file ? (
+                      <time title="Temps à cette étape">{attente(x)}</time>
+                    ) : (
+                      <ChevronRight size={15} />
+                    )}
+                  </button>
+                  <div className="df-quick">
+                    {onglets.map(([cle, titre, I]) => (
+                      <button
+                        type="button"
+                        disabled={attenteEnvoi}
+                        key={cle}
+                        title={titre}
+                        aria-label={titre + ' · ' + x.id}
+                        aria-pressed={x.uid === d?.uid && tab === cle}
+                        onClick={() => ouvrir(x, cle)}
+                      >
+                        <I size={16} />
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              ))}
+              {!liste.length && (
+                <div className="df-empty">
+                  Aucun dossier dans cette sélection.
+                  <button className="df-text" onClick={() => prioriser('tout')}>
+                    Voir tous les dossiers
+                  </button>
+                </div>
+              )}
+            </div>
+            <div className="df-pagination">
+              <small>
+                {lignes.length} dossier{lignes.length === 1 ? '' : 's'} · {i + 1}/{pages}
+              </small>
+              <button
+                aria-label="Page précédente"
+                disabled={bloque || !i}
+                onClick={() => reset(filtre, i - 1)}
+              >
+                <ChevronLeft size={15} />
+              </button>
+              <button
+                aria-label="Page suivante"
+                disabled={bloque || i + 1 >= pages}
+                onClick={() => reset(filtre, i + 1)}
+              >
+                <ChevronRight size={15} />
+              </button>
+            </div>
+          </section>
+          {d && (
+            <section className="df-detail" key={d.uid} onFocusCapture={() => select(d.uid)}>
+              <button
+                className="df-back df-text"
+                disabled={attenteEnvoi}
+                onClick={() => {
+                  deplier(false);
+                  requestAnimationFrame(() =>
+                    panneau.current?.querySelector('.df-selected')?.scrollIntoView({ block: 'center' }),
+                  );
+                }}
+              >
+                <ArrowLeft size={15} />
+                Tous les dossiers
+              </button>
+              <div className="df-person">
+                <span className="df-avatar">{initiales(d.nom)}</span>
+                <div>
+                  <b>{d.nom}</b>
+                  <small>
+                    {d.id} · {date(d.cree)}
+                  </small>
+                </div>
+              </div>
+              <Suivi d={d} />
+              <div className="df-tabs">
+                {onglets.map(([k, t, I]) => (
+                  <button
+                    aria-pressed={k === tab}
+                    disabled={attenteEnvoi}
+                    key={k}
+                    onClick={() => ouvrir(d, k)}
+                  >
+                    <I size={15} />
+                    {t}
+                  </button>
+                ))}
+              </div>
+              {message && <small role="status">{message}</small>}
+              {erreur && <p role="alert">{erreur}</p>}
+              {tab === 'action' ? (
+                <Traitement
+                  key={d.rev}
+                  d={d}
+                  equipe={equipe}
+                  saisies={saisies.current}
+                  bloque={bloque}
+                  executer={executer}
+                  ecrire={() => ouvrir(d, 'mail')}
+                />
+              ) : (
+                <Details
+                  key={d.rev + '-' + tab}
+                  d={d}
+                  tab={tab}
+                  messages={courriels.current}
+                  aller={(t) => ouvrir(d, t)}
+                />
+              )}
+              {file && (
+                <div className="df-next">
+                  <small>
+                    {index < 0 ? 'Ce dossier a quitté la sélection.' : 'À cette étape depuis ' + attente(d)}
+                  </small>
+                  {suivante && (
+                    <button
+                      className="df-text"
+                      disabled={bloque}
+                      onClick={() => ouvrir(suivante, filtre === 'relance' ? 'mail' : 'action')}
+                    >
+                      Dossier suivant <ChevronRight size={15} />
+                    </button>
+                  )}
+                </div>
+              )}
+            </section>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function Copier({ texte }: { texte: string }) {
+  const [etat, modifier] = useState('');
+  return (
+    <button
+      className="df-text"
+      aria-label={'Copier ' + texte}
+      onClick={async () => {
+        try {
+          await navigator.clipboard.writeText(texte);
+          modifier('Copié');
+        } catch {
+          modifier('Copie indisponible');
+        }
+        window.setTimeout(() => modifier(''), 1800);
+      }}
+    >
+      {texte} {etat || <Copy size={14} />}
+    </button>
+  );
+}
+
+function Details({
+  d,
+  tab,
+  messages,
+  aller,
+}: {
+  d: Fiche;
+  tab: Onglet;
+  messages: Map<string, string>;
+  aller: (t: Onglet) => void;
+}) {
+  const cle = d.uid + '-' + d.rev;
+  const texte = relancer(d)
+    ? d.etape === 'offre'
+      ? 'Avez-vous pu consulter notre proposition dans votre espace vendeur ?'
+      : d.etape === 'fiche'
+        ? 'Nous avons bien reçu votre colis. Pourriez-vous nous transmettre la fiche manquante ?'
+        : 'Avez-vous pu déposer votre colis auprès du transporteur ?'
+    : '';
+  const [message, modifier] = useState(
+    messages.get(cle) ?? ['Bonjour ' + d.nom + ',', '', texte, '', 'L’équipe Trade or Cash'].join('\n'),
+  );
+  if (tab === 'contact')
+    return (
+      <div className="df-pane">
+        <h3>Coordonnées</h3>
+        <Copier texte={d.contact} />
+        <p>
+          {d.details.adresse}
+          <br />
+          {d.details.cp} {d.details.ville}
+        </p>
+        <small>
+          {d.premier ? 'Première demande' : 'Demandes précédentes'}
+          {d.canal ? ' · ' + d.canal : ''}
+        </small>
+        <button className="df-text" onClick={() => aller('mail')}>
+          Écrire au vendeur <ArrowUpRight size={15} />
+        </button>
+      </div>
+    );
+  if (tab === 'mail')
+    return (
+      <div className="df-pane">
+        <h3>Écrire au vendeur</h3>
+        <Copier texte={d.contact} />
+        <label>
+          Message
+          <textarea
+            rows={6}
+            value={message}
+            maxLength={1200}
+            onChange={(ev) => {
+              modifier(ev.target.value);
+              messages.set(cle, ev.target.value);
+            }}
+          />
+        </label>
+        <small>
+          L’envoi et son suivi se font dans votre messagerie. Aucun e-mail ne part automatiquement.
+        </small>
+        {message.trim() && /^[^\s@?&#:%,;]+@[^\s@?&#:%,;]+$/.test(d.contact) && (
+          <a
+            className="df-primary"
+            href={
+              'mailto:' +
+              encodeURIComponent(d.contact).replace('%40', '@') +
+              '?subject=' +
+              encodeURIComponent('Trade or Cash · ' + d.id) +
+              '&body=' +
+              encodeURIComponent(message)
+            }
+          >
+            Ouvrir ma messagerie <ArrowUpRight size={16} />
+          </a>
+        )}
+      </div>
+    );
+  if (tab === 'colis')
+    return (
+      <div className="df-pane">
+        <h3>Suivi du colis</h3>
+        {Object.entries(d.envoi).map(([k, val]) => (
+          <div key={k}>
+            <small>{libelles[k] || 'Suivi'}</small>
+            <Copier texte={val} />
+          </div>
+        ))}
+        {!Object.keys(d.envoi).length && <p>Aucun numéro de suivi enregistré.</p>}
+        {d.etiquetteRecue && <p>Étiquette reçue · {date(d.etiquetteRecue)}</p>}
+        {d.depotDeclare && <p>Dépôt déclaré par le vendeur · {date(d.depotDeclare)}</p>}
+        {d.recu && <p>Colis reçu · {date(d.recu)}</p>}
+        <button className="df-text" onClick={() => aller('action')}>
+          Voir le traitement <ChevronRight size={15} />
+        </button>
+      </div>
+    );
+  return (
+    <div className="df-pane">
+      <h3>Journal du dossier</h3>
+      {d.historique?.length ? (
+        <ol className="df-lines">
+          {[...d.historique].reverse().map((h, i) => (
+            <li key={i}>
+              <span>{evenements[h.action] || noms[h.etat as Etape] || 'Mise à jour'}</span>
+              <small>{date(h.date)}</small>
+            </li>
+          ))}
+        </ol>
+      ) : (
+        <p>Aucun événement disponible.</p>
+      )}
+    </div>
+  );
+}

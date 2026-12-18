@@ -1,3 +1,4 @@
+import { Link } from 'react-router-dom';
 import { useReleve } from '../services/useReleve';
 import { FormEvent, useEffect, useState } from 'react';
 import { Check, Loader2 } from 'lucide-react';
@@ -21,7 +22,7 @@ export function Outils() {
   };
   return (
     <>
-      <Titre titre="Vos outils" />
+      <Titre titre="Vos outils" action={<Link to="/reglages" className="rounded-pill bg-paper px-4 py-2 text-sm">Réglages</Link>} />
       {typeof retour==='string' && <p role="alert" className="text-sm text-red-ink">{retour}</p>}
       {retour && typeof retour==='object'
         ? <ChoixRegie choix={retour} fermer={fermer}/>

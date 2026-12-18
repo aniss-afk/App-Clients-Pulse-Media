@@ -1,360 +1,244 @@
-import { aRelierParLaMarque, blocsDisponibles } from '../services/blocs';
-import { VentesDuJour } from './VentesDuJour';
-import { useReleve } from '../services/useReleve';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { useDonnees } from '../donnees';
+import { ChevronRight, ChevronDown, Package, Clapperboard, Plug, CalendarDays, MessageCircle } from 'lucide-react';
+import { useModules } from '../Modules';
 import { useMoi } from '../auth/Porte';
-import { cn, compact, euro, nombre } from '../lib';
-import { NOM_CANAL_VUE, OUTILS, VueEnsemble, lireOutils, lireVueEnsemble } from '../services/vue';
-import { Alerte, BandeauAlertes, Bloc, Chiffres, Ecart, Etiquette, Ligne, Lignes, Rangee, Titre, Vide, ecartPct } from '../ui/qg';
-import { VignetteCrea } from '../ui/VignetteCrea';
+import { supabase } from '../auth/supabase';
+import { useDonnees } from '../donnees';
+import { Bloc, Ecart, ecartPct, Titre, Vide } from '../ui/qg';
+import { BandeKPI } from '../ui/BandeKPI';
+import { useReleve } from '../services/useReleve';
+import { lireOutils, lireVueEnsemble, NOM_CANAL_VUE, type VueEnsemble } from '../services/vue';
+import { aRelierParLaMarque, blocsDisponibles } from '../services/blocs';
+import { canauxSelonOption } from '../services/optionCreateurs';
+import { jourUTC } from '../services/mesures';
+import { euro, nombre, dateCourte, ratio } from '../lib';
+import { BlocClub } from './Club';
+import { Fenetre } from './FenetreAccueil';
+import { Demandes, LigneSuivi } from './Suivi';
+import { useJourUTC, useSignalVentes } from './VentesDuJour';
+import { choixMarque, fenetreMarque, origines, panier, periodes, projectionMois, rendement } from './AccueilVue';
+import { Meilleures } from './AccueilCreations';
+import './vue-marque.css';
 
-/**
- * La vue d'ensemble de la marque : ce qu'un Shopify ne montre pas, en
- * peu de chiffres. Les ventes confirmées par la boutique face à ce que
- * chaque régie déclare, le coût réel d'un nouveau client, les créas qui
- * vendent. La méthode de l'agence (matrice, angles, coûts par campagne
- * ou par créa) reste au QG.
- */
+export { periodes, type Choix } from './AccueilVue';
+export type Vue = VueEnsemble;
 
-type Periode = '7' | '28' | '30' | '90' | 'mois';
-const PERIODES: { id: Periode; nom: string }[] = [
-  { id: '7', nom: '7 derniers jours' }, { id: '28', nom: '28 derniers jours' }, { id: '30', nom: '30 derniers jours' }, { id: '90', nom: '90 derniers jours' }, { id: 'mois', nom: 'Mois du dernier relevé' },
-];
-async function lirePeriode(p: Periode) {
-  if (p !== 'mois') return lireVueEnsemble(Number(p));
-  // La dernière journée commune à la boutique et aux régies peut précéder hier.
-  const dernier = await lireVueEnsemble(1);
-  const jours = Number(dernier.fenetre.fin.slice(8, 10));
-  return jours > 1 ? lireVueEnsemble(jours) : dernier;
+export { Fenetre };
+
+async function lireFenetre(debut:string,fin:string,jours:number):Promise<VueEnsemble> {
+  const {data,error} = await supabase.rpc('vue_ensemble_marque_periode',{p_debut:debut,p_fin:fin});
+  if (!error && data && data.fenetre?.debut === debut && data.fenetre?.fin === fin) return data as VueEnsemble;
+  // Pendant le déploiement, une ancienne fenêtre n'est acceptable que si les bornes concordent.
+  if (error?.code === 'PGRST202' || error?.code === '42883') {
+    const ancienne = await lireVueEnsemble(jours);
+    if (ancienne?.fenetre.debut===debut && ancienne.fenetre.fin===fin) return ancienne;
+  }
+  throw new Error('Données de la période indisponibles.');
 }
-const date = (iso: string, mois: 'short' | 'long' = 'short') =>
-  new Date(`${iso}T00:00:00Z`).toLocaleDateString('fr-FR', { timeZone: 'UTC', day: 'numeric', month: mois });
-const nomMois = (m: string) => new Date(`${m}-01T00:00:00Z`).toLocaleDateString('fr-FR', { timeZone: 'UTC', month: 'long' });
 
-export function Accueil({ performances = false }: { performances?: boolean }) {
-  const moi = useMoi();
-  const { briefs, creations, profils } = useDonnees();
-  const [params, setParams] = useSearchParams();
-  const periode = PERIODES.find(p=>p.id===params.get('periode'))?.id ?? '28';
-  const setPeriode = (id:Periode) => setParams(p=>{
-    const suivant = new URLSearchParams(p);
-    suivant.set('periode',id);
-    return suivant;
-  },{replace:true});
-  const lecture = useCallback(() => lirePeriode(periode), [periode]);
-  const { valeur: vue, erreur } = useReleve(lecture);
-  const { valeur: outils, erreur: erreurOutils } = useReleve(lireOutils);
-  const [alerte, setAlerte] = useState(0);
+export function usePeriodeMarque() {
+  const [params,changer]=useSearchParams();
+  const moi=useMoi();
+  const modules=useModules();
+  const choix=choixMarque(params);
+  const date=useJourUTC();
+  const {debut,fin,jours:taille}=fenetreMarque(choix,date);
+  const lire=useCallback(async()=>{
+    const v=await lireFenetre(debut,fin,taille);
+    return {...v,canaux:canauxSelonOption(v.canaux,modules.createurs)};
+  },[debut,fin,taille,modules.createurs]);
+  const {valeur,erreur,relire}=useReleve(lire);
+  useSignalVentes(fin===date ? moi?.clientId : null,relire);
+  const vue=valeur?.fenetre.debut===debut && valeur.fenetre.fin===fin ? valeur : null;
+  return {params,changer,choix,taille,vue,erreur,relire,debut,fin};
+}
 
-  const briefsAValider = briefs.filter((b) => b.statut === 'a_valider');
-  const videosAValider = creations.filter((c) => c.statut === 'a_valider');
-  const profilsATrancher = profils.filter((p) => p.etape === 'chez_client' && p.choix === null);
-  const outilsARelier = (outils ?? []).filter(aRelierParLaMarque);
+export function SelecteurPeriode({choix,changer}:Pick<ReturnType<typeof usePeriodeMarque>,'choix'|'changer'>) {
+  return <label className="relative flex items-center pm-choix">
+    <select value={choix} aria-label="Période" className="appearance-none cursor-pointer rounded-pill border border-line bg-paper pl-4 pr-9 py-2 text-sm"
+      onChange={e=>{
+        const valeur=e.target.value;
+        changer(p=>{ const q=new URLSearchParams(p); q.delete('periode'); q.set('vue',valeur); return q; },{replace:true});
+      }}>
+      {Object.entries(periodes).map(([v,n])=><option key={v} value={v}>{n}</option>)}
+    </select><ChevronDown className="pointer-events-none absolute right-3 h-4 w-4 text-ink-muted" aria-hidden/>
+  </label>;
+}
 
-  const alertes: Alerte[] = [
-    ...(vue?.stock_faible ?? []).map((s) => ({
-      titre: 'Stock faible',
-      texte: `${s.produit} : ${nombre(s.stock)} unité${s.stock > 1 ? 's' : ''}, environ ${s.jours} jour${s.jours > 1 ? 's' : ''} de ventes au rythme actuel`,
-      vers: '/suivi', action: 'Nous écrire',
-    })),
-    ...briefsAValider.map((b) => ({ titre: `Brief ${b.produit}`, texte: 'à valider avant le tournage', vers: '/creations', action: 'Ouvrir' })),
-  ];
-
-  const { ventes, canaux, publicite, declarations, roas, origine, releve, courbe, objectif } = blocsDisponibles(vue);
-  const relie = outils?.some(o => o.etat === 'relie' || o.etat === 'envoye');
-  const relier = !relie && outilsARelier.length > 0;
-  const comparaison = vue && (vue.avant.jours_ca > 0 || vue.avant.depense != null);
-  const validations = briefsAValider.length + videosAValider.length + profilsATrancher.length;
-  const aFaire = validations > 0 || (outilsARelier.length > 0 && (releve || !relier));
-  const top = creations.filter(c => c.statut === 'en_ligne' && c.ventes > 0).sort((a,b) => b.ventes - a.ventes).slice(0,5);
-  const vide = !releve && !objectif && (performances || (!aFaire && !alertes.length && !top.length));
-  const prenom = (moi?.nom ?? '').split(' ')[0];
-  return (
-    <>
-      <Titre
-        titre={performances ? 'Performances' : prenom ? `Bonjour ${prenom}` : 'Vue d’ensemble'}
-        sous={vue && releve ? `${date(vue.fenetre.debut)} au ${date(vue.fenetre.fin)}${comparaison ? ' · comparé à la période d’avant' : ''}` : undefined}
-        action={(releve || relie || periode !== '28') &&
-          <label>
-            <span className="sr-only">Période</span>
-            <select value={periode} onChange={(e) => setPeriode(e.target.value as Periode)} className="cursor-pointer rounded-pill border border-line bg-paper px-4 py-2 text-sm">
-              {PERIODES.map((p) => <option key={p.id} value={p.id}>{p.nom}</option>)}
-            </select>
-          </label>
-        }
-      />
-      {!performances && <BandeauAlertes alertes={alertes} index={alerte} onIndex={setAlerte} />}
-      {erreur && <p role="alert" className="rounded-box bg-red-pale px-4 py-2.5 text-sm text-red-ink">Les chiffres n’ont pas pu être lus : {erreur}</p>}
-
-      {moi?.clientId && outils?.some(o => o.outil === 'shopify' && o.etat === 'relie') && <VentesDuJour key={moi.clientId} client={moi.clientId} />}
-      {erreurOutils && <p role="alert" className="text-sm text-red-ink">Impossible d’actualiser les outils. <Link className="underline" to="/outils">Vérifier mes accès</Link></p>}
-      {!erreur && !erreurOutils && vide && (
-        <Vide>{!vue || !outils ? 'Chargement…' : relier
-          ? <>Votre analyse apparaîtra ici dès que vous aurez <Link to="/outils" className="font-medium text-ink underline underline-offset-4">relié vos comptes</Link>.</>
-          : 'Votre analyse apparaîtra ici dès réception des premières données pour cette période.'}</Vide>
-      )}
-      {releve && <ChiffresCles vue={vue} />}
-
-      {performances ? <>
-        {vue && releve && <div className="flex flex-wrap items-center justify-between gap-2 print:hidden">
-          <button type="button" className="rounded-pill bg-ink px-4 py-2 text-sm text-paper" onClick={()=>window.print()}>Imprimer cette période</button>
-          <Link className="rounded-pill border border-line bg-paper px-4 py-2 text-sm" to={`/rapports/${vue.fenetre.fin.slice(0,7)}`}>Rapport mensuel</Link>
-        </div>}
-        <Rangee sens="gauche">{courbe && <Courbe vue={vue} />}{objectif && <Objectif vue={vue} />}</Rangee>
-        {origine && vue && <Canaux vue={{...vue, canaux}} />}
-        {vue && canaux.length > 0 && <Bloc titre={ventes && publicite ? "Dépenses et ventes par canal" : "Détail par canal"}>
-            <div className="overflow-x-auto">
-              <table className="w-full text-right text-sm tabular-nums [&_th]:whitespace-nowrap [&_th+th]:pl-4">
-                <thead className="text-ink-muted"><tr><th className="py-2 text-left">Canal</th>{publicite && <th>Publicité</th>}{ventes && <th>Ventes boutique</th>}
-                  {declarations && <th>Ventes déclarées</th>}{roas && <th>ROAS boutique</th>}</tr></thead>
-                <tbody>{canaux.map(c=><tr key={c.canal} className="border-t border-line">
-                  <th scope="row" className="py-3 text-left font-medium">{NOM_CANAL_VUE[c.canal]??c.canal}</th>
-                  {publicite && <td>{c.depense == null ? '—' : euro(c.depense)}</td>}
-                  {ventes && <td>{euro(c.ca)}</td>}
-                  {declarations && <td>{c.declare == null ? '—' : euro(c.declare)}</td>}
-                  {roas && <td>{c.depense && c.depense > 0 ? (c.ca / c.depense).toFixed(2).replace('.', ',') : '—'}</td>}
-                </tr>)}</tbody>
-              </table>
+export function Accueil() {
+  const modules=useModules();
+  const {params,changer,choix,taille,vue,erreur,relire,debut,fin}=usePeriodeMarque();
+  const outils=useReleve(lireOutils);
+  const {suivi,briefs,creations,profils,demandes,recharger}=useDonnees();
+  const urgences=suivi.filter(x=>x.statut==='ouverte');
+  const nb=creations.filter(c=>c.statut==='a_valider' && (c.source==='studio'?modules.studio:modules.createurs)).length
+    +(modules.createurs?briefs.filter(c=>c.statut==='a_valider').length:0);
+  const profilsOuverts=modules.createurs?profils.filter(x=>x.etape==='chez_client'&&x.choix===null).length:0;
+  const connexions=outils.valeur?.filter(aRelierParLaMarque)??[];
+  const [panneau,ouvrir]=useState('');
+  function fermer() {
+    ouvrir('');
+    if(params.has('actions'))changer(p=>{const q=new URLSearchParams(p);q.delete('actions');return q},{replace:true});
+  }
+  const stock=vue?.stock_faible??[];
+  const {releve,objectif}=blocsDisponibles(vue);
+  const montrerOutils=releve||outils.valeur?.some(o=>o.etat==='relie'||o.etat==='envoye');
+  const taches=nb+profilsOuverts+urgences.length+(montrerOutils?connexions.length:0)+stock.length;
+  return <>
+    <Titre titre="Vue d’ensemble" action={<div className="flex items-center gap-2">
+      <button type="button" className="pm-cercle bg-paper print:hidden" title="Écrire à Pulse Media" aria-label="Écrire à Pulse Media" onClick={()=>ouvrir('demandes')}><MessageCircle size={16}/></button>
+      <SelecteurPeriode choix={choix} changer={changer}/>
+    </div>}/>
+    <div className="pm-vue">
+      {erreur&&<p role="alert" className="text-sm text-red-ink">Actualisation de la boutique interrompue. <button className="underline" onClick={()=>void relire()}>Réessayer</button></p>}
+      {outils.erreur&&<p role="alert" className="text-sm text-red-ink">Lecture des outils interrompue. <Link className="underline" to="/reglages/outils">Vérifier mes accès</Link></p>}
+      {!erreur&&!vue&&<Vide>Chargement…</Vide>}
+      {vue&&!erreur&&!releve&&!objectif&&!taches&&<Vide>{!montrerOutils&&connexions.length
+        ? <>Votre analyse apparaîtra ici dès que vous aurez <Link to="/reglages/outils" className="font-medium text-ink underline underline-offset-4">relié vos comptes</Link>.</>
+        : 'Votre analyse apparaîtra ici dès réception des premières données pour cette période.'}</Vide>}
+      {vue&&<Indicateurs vue={vue}/>}
+      {vue&&<div className="pm-haut"><Objectif vue={vue}/><Ventes key={choix} vue={vue}/></div>}
+      <div className="pm-centre">
+        {vue&&<Origines vue={vue}/>}
+        <div className="pm-droite">
+          {modules.club&&<BlocClub key={debut+fin} jours={taille} debut={debut} fin={fin}/>}
+          {taches>0&&<Bloc titre="À faire" className="pm-actions" action={<span className="text-sm text-ink-muted">{taches} élément{taches>1?'s':''}</span>}>
+            <div className="divide-y divide-line">
+              {nb>0&&<Link to="/creations"><Clapperboard/>{nb} contenu{nb>1?'s':''} à valider<ChevronRight/></Link>}
+              {profilsOuverts>0&&<Link to="/createurs"><Clapperboard/>{profilsOuverts} profil{profilsOuverts>1?'s':''} à choisir<ChevronRight/></Link>}
+              {urgences.length>0&&<button onClick={()=>ouvrir('actions')}><CalendarDays/>{urgences.length} demande{urgences.length>1?'s':''} de l’agence<ChevronRight/></button>}
+              {montrerOutils&&connexions.length>0&&<Link to="/reglages/outils"><Plug/>{connexions.length} outil{connexions.length>1?'s':''} à relier<ChevronRight/></Link>}
+              {stock.length>0&&<button onClick={()=>ouvrir('stock')}><Package/><span>{stock.length>1?stock.length+' stocks faibles':stock[0].produit+' · '+(stock[0].jours<1?'moins d’un jour':stock[0].jours+' j')+' de stock'}</span><ChevronRight/></button>}
             </div>
-        </Bloc>}
-      </> : <>
-        {releve && <div className="flex justify-end text-sm">
-          <Link to={`/performance?periode=${periode}`} className="rounded-pill bg-ink px-4 py-2 text-paper">Voir les performances</Link>
-        </div>}
-      <Rangee sens="gauche">
-        {origine && vue && <Canaux vue={{...vue, canaux}} />}
-        {aFaire && <Bloc titre="À faire" className="order-first lg:order-none">
-            <Lignes>
-              {briefsAValider.map((b) => (
-                <Ligne key={b.campagneId} vers="/creations" titre={`Brief · ${b.produit}`} sous="À valider avant le tournage" fin={<Etiquette>À valider</Etiquette>} />
-              ))}
-              {videosAValider.length > 0 && (
-                <Ligne vers="/creations" titre={`${videosAValider.length} vidéo${videosAValider.length > 1 ? 's' : ''} à valider`}
-                  sous={[...new Set(videosAValider.map((v) => v.createur).filter(Boolean))].join(' · ') || undefined} fin={<Etiquette>À valider</Etiquette>} />
-              )}
-              {profilsATrancher.length > 0 && (
-                <Ligne vers="/createurs" titre={`${profilsATrancher.length} profil${profilsATrancher.length > 1 ? 's' : ''} de créateurs`}
-                  sous={profilsATrancher[0].campagne} fin={<Etiquette ton="orange">À choisir</Etiquette>} />
-              )}
-              {outilsARelier.length > 0 && (
-                <Ligne vers="/outils" titre={`${outilsARelier.length} outil${outilsARelier.length > 1 ? 's' : ''} à relier`}
-                  sous={outilsARelier.map((o) => OUTILS[o.outil].nom).join(' · ')} fin={<Etiquette ton="gris">Vos outils</Etiquette>} />
-              )}
-            </Lignes>
-        </Bloc>}
-      </Rangee>
-
-      <Rangee sens="droite">
-        {objectif && <Objectif vue={vue} />}
-        {courbe && <Courbe vue={vue} />}
-      </Rangee>
-
-      {top.length > 0 && <Bloc titre="Vos créas qui vendent" action={<Link to="/creations" className="rounded-pill border border-line px-3.5 py-1.5 text-sm">Toutes les créations</Link>}>
-        <CreasQuiVendent top={top} />
-      </Bloc>}
-      </>}
-    </>
-  );
-}
-
-/* ---------------- Chiffres clés ---------------- */
-
-function ChiffresCles({ vue }: { vue: VueEnsemble | null }) {
-  const p = vue?.periode, a = vue?.avant;
-  if (!p || (!p.jours_ca && p.depense == null)) return null;
-  const retour = (t?: { ca: number | null; depense: number | null }) => (t?.ca != null && t.depense ? t.ca / t.depense : null);
-  const cout = p?.depense && p.nouveaux_clients ? p.depense / p.nouveaux_clients : null;
-  return (
-    <Chiffres items={[
-      { libelle: 'Ventes de la boutique', valeur: p?.ca != null ? euro(Math.round(p.ca)) : '—',
-        sous: p?.commandes != null ? `${nombre(p.commandes)} commandes` : undefined, ecart: ecartPct(p?.ca ?? null, a?.ca ?? null) },
-      { libelle: 'Dépenses publicitaires', valeur: p?.depense == null ? '—' : euro(Math.round(p.depense)), ecart:ecartPct(p?.depense??null,a?.depense??null) },
-      { libelle: 'Commandes', valeur:p?.commandes==null?'—':nombre(p.commandes), ecart:ecartPct(p?.commandes??null,a?.commandes??null) },
-      { libelle: 'Panier moyen', valeur:p?.commandes && p.ca!=null?euro(p.ca/p.commandes):'—',
-        ecart:ecartPct(p?.commandes && p.ca!=null?p.ca/p.commandes:null,a?.commandes && a.ca!=null?a.ca/a.commandes:null) },
-      { libelle: 'Nouveaux clients', valeur: p?.nouveaux_clients != null ? nombre(p.nouveaux_clients) : '—',
-        sous: cout !== null ? `${euro(Math.round(cout))} de pub chacun` : undefined, ecart: ecartPct(p?.nouveaux_clients ?? null, a?.nouveaux_clients ?? null) },
-      { libelle: 'Retour sur la pub', valeur: retour(p) !== null ? retour(p)!.toFixed(2).replace('.', ',') : '—',
-        sous: p?.depense ? `pour ${euro(Math.round(p.depense))} de pub` : p?.depense===0?'Pas de pub sur la période':'Pas encore relevé', ecart: ecartPct(retour(p), retour(a)) },
-    ].filter(item => item.valeur !== '—')} />
-  );
-}
-
-/* ---------------- D'où viennent vos ventes ---------------- */
-
-function Canaux({ vue }: { vue: VueEnsemble | null }) {
-  const [contact, setContact] = useState<'dernier' | 'premier'>('dernier');
-  const pc = vue?.premier_contact;
-  const premierLisible = !!pc && pc.nouveaux > 0 && pc.vus / pc.nouveaux >= 0.5;
-  const boutique = (vue?.periode.jours_ca ?? 0) > 0;
-  const canaux = (vue?.canaux ?? []).filter(c => boutique || c.declare != null);
-  const max = Math.max(1, ...canaux.map((c) => Math.max(c.ca, c.declare ?? 0)));
-  const declareTotal = canaux.reduce((s, c) => s + (c.declare ?? 0), 0);
-  const relieTotal = canaux.filter((c) => c.declare !== null).reduce((s, c) => s + c.ca, 0);
-  const bouton = (on: boolean) => cn('rounded-pill px-3 py-1', on ? 'bg-paper text-ink ring-1 ring-line' : 'text-ink-muted');
-
-  return (
-    <Bloc titre="D’où viennent vos ventes" action={
-      premierLisible && canaux.length > 0 ? (
-        <span role="group" aria-label="Contact" className="inline-flex rounded-pill bg-inset p-[3px] text-[13px]">
-          <button type="button" aria-pressed={contact === 'dernier'} className={bouton(contact === 'dernier')} onClick={() => setContact('dernier')}>Dernier contact</button>
-          <button type="button" aria-pressed={contact === 'premier'} className={bouton(contact === 'premier')} onClick={() => setContact('premier')}>Premier contact</button>
-        </span>
-      ) : undefined
-    }>
-      {(contact === 'premier' || !canaux.length) && premierLisible && pc ? (
-        <>
-          <p className="text-xs text-ink-faint">Part des nouveaux clients selon le canal qui leur a fait connaître la marque</p>
-          <div>
-            {pc.canaux.map((c) => (
-              <div key={c.canal} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3.5 gap-y-1.5 py-1.5 sm:grid-cols-[150px_minmax(0,1fr)_auto]">
-                <span className="font-medium">{NOM_CANAL_VUE[c.canal] ?? c.canal}</span>
-                <span className="col-span-2 row-start-2 sm:col-span-1 sm:row-start-auto"><span className="block h-2.5 rounded-pill bg-red" style={{ width: `${(c.clients / Math.max(...pc.canaux.map((x) => x.clients))) * 100}%` }} /></span>
-                <span className="text-right tabular-nums"><b>{Math.round((c.clients / pc.vus) * 100)} %</b><span className="block text-xs text-ink-faint">{nombre(c.clients)} clients</span></span>
-              </div>
-            ))}
-          </div>
-          <p className="border-t border-line pt-2.5 text-xs text-ink-faint">Vu pour {Math.round((pc.vus / pc.nouveaux) * 100)} % des nouveaux clients. Shopify ne garde que le dernier contact.</p>
-        </>
-      ) : (
-        <>
-          <div className="flex flex-wrap gap-4 text-xs text-ink-faint">
-            {boutique ? <span><i className="mr-1.5 inline-block h-1.5 w-3.5 rounded-pill bg-red align-middle" />Confirmé par votre boutique</span> : <span>Ventes boutique indisponibles pour cette période</span>}
-            {canaux.some(c => c.declare != null) && <span><i className="mr-1.5 inline-block h-[3px] w-3.5 rounded-pill bg-line-strong align-middle" />Ce que la régie déclare</span>}
-          </div>
-          <div>
-            {canaux.map((c) => (
-              <div key={c.canal} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3.5 gap-y-1.5 py-1.5 sm:grid-cols-[150px_minmax(0,1fr)_auto]">
-                <span className="font-medium">{NOM_CANAL_VUE[c.canal] ?? c.canal}</span>
-                <span className="col-span-2 row-start-2 grid gap-1 sm:col-span-1 sm:row-start-auto">
-                  {boutique && <span className="block h-2.5 rounded-pill bg-red" style={{ width: `${(c.ca / max) * 100}%` }} />}
-                  {c.declare !== null && <span className="block h-1 rounded-pill bg-line-strong" style={{ width: `${(c.declare / max) * 100}%` }} />}
-                </span>
-                <span className="whitespace-nowrap text-right tabular-nums">
-                  {boutique && <b>{euro(Math.round(c.ca))}</b>}
-                  {c.declare !== null && <span className="block text-xs text-ink-faint">la régie déclare {euro(Math.round(c.declare))}</span>}
-                </span>
-              </div>
-            ))}
-          </div>
-          {boutique && declareTotal > 0 && (
-            <p className="border-t border-line pt-2.5 text-xs text-ink-faint">
-              Ensemble, les régies déclarent {euro(Math.round(declareTotal))} ; votre boutique en relie {euro(Math.round(relieTotal))} à la pub.
-            </p>
-          )}
-        </>
-      )}
-    </Bloc>
-  );
-}
-
-/* ---------------- Objectif du mois ---------------- */
-
-function Objectif({ vue }: { vue: VueEnsemble | null }) {
-  const o = vue?.objectif;
-  const titre = o ? `Objectif de ${nomMois(o.mois)}` : 'Objectif du mois';
-  if (!o?.ca_objectif || o.ca_mois == null) return null;
-  const fait = o.ca_mois;
-  const part = Math.min(1, fait / o.ca_objectif);
-  const rythme = o.jour / o.jours_mois;
-  const projection = o.jour ? (fait / o.jour) * o.jours_mois : null;
-  return (
-    <Bloc titre={titre}>
-      <div className="grid gap-3 rounded-box bg-inset px-4 py-3.5">
-        <div className="flex flex-wrap items-baseline gap-2.5">
-          <span className="text-3xl font-bold tracking-[-0.02em] tabular-nums">{euro(Math.round(fait))}</span>
-          <span className="rounded-pill bg-paper px-2 py-px text-xs font-medium text-ink-muted tabular-nums">{Math.round((fait / o.ca_objectif) * 100)} % de l’objectif</span>
-        </div>
-        <p className="text-sm text-ink-faint">sur {euro(o.ca_objectif)} · au {o.jour} {nomMois(o.mois)}</p>
-        <div className="relative h-3 rounded-pill bg-paper" title={`Trait : le rythme attendu (${Math.round(rythme * 100)} %)`}>
-          <span className="absolute inset-y-0 left-0 rounded-pill bg-red" style={{ width: `${part * 100}%` }} />
-          <span className="absolute -inset-y-1 w-0.5 bg-ink-faint" style={{ left: `${rythme * 100}%` }} />
+          </Bloc>}
         </div>
       </div>
-      <Lignes>
-        {projection !== null && <Ligne titre={<span className="text-sm font-normal text-ink-faint">À ce rythme, fin {nomMois(o.mois)}</span>} fin={`≈ ${euro(Math.round(projection / 100) * 100)}`} />}
-        <Ligne titre={<span className="text-sm font-normal text-ink-faint">Reste à faire</span>} fin={fait >= o.ca_objectif ? 'Atteint' : `${euro(Math.round(o.ca_objectif - fait))} en ${o.jours_mois - o.jour} jours`} />
-      </Lignes>
-    </Bloc>
-  );
-}
-
-/* ---------------- Ventes dans le temps ---------------- */
-
-function Courbe({ vue }: { vue: VueEnsemble | null }) {
-  const boite = useRef<HTMLDivElement>(null);
-  const [taille, setTaille] = useState({ l: 600, h: 250 });
-  useEffect(() => {
-    const el = boite.current;
-    if (!el) return;
-    const ro = new ResizeObserver(() => setTaille({ l: el.clientWidth, h: el.clientHeight }));
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, []);
-  const serie = vue?.serie ?? [];
-  const total = serie.reduce((s, x) => s + (x.ca ?? 0), 0);
-  const totalAvant = serie.reduce((s, x) => s + (x.ca_avant ?? 0), 0);
-  const dessin = useMemo(() => {
-    const { l, h } = taille;
-    const g = 46, d = 8, hh = 10, b = 24, w = Math.max(10, l - g - d), hauteur = Math.max(10, h - hh - b);
-    const max = Math.max(1, ...serie.flatMap((x) => [x.ca ?? 0, x.ca_avant ?? 0]));
-    const pas = Math.pow(10, Math.floor(Math.log10(max)));
-    const haut = Math.ceil(max / (pas / 2)) * (pas / 2);
-    const X = (i: number) => g + (serie.length <= 1 ? w / 2 : (i * w) / (serie.length - 1));
-    const Y = (v: number) => hh + hauteur - (v / haut) * hauteur;
-    const trace = (k: 'ca' | 'ca_avant') => serie.map((x, i) => (x[k] === null ? null : `${X(i).toFixed(1)},${Y(x[k] as number).toFixed(1)}`)).filter(Boolean);
-    return { X, Y, haut, base: hh + hauteur, ligne: trace('ca'), avant: trace('ca_avant') };
-  }, [taille, serie]);
-  const etiquettes = serie.length > 7 ? [0, Math.floor((serie.length - 1) / 2), serie.length - 1] : serie.map((_, i) => i);
-
-  return (
-    <Bloc titre="Ventes dans le temps" action={<Ecart valeur={ecartPct(total, totalAvant)} suffixe="sur la période" />}>
-      <div className="flex flex-wrap gap-4 text-xs text-ink-faint">
-        <span><i className="mr-1.5 inline-block h-[3px] w-3.5 rounded-pill bg-ink align-middle" />Ventes de la boutique</span>
-        <span><i className="mr-1.5 inline-block w-3.5 border-t-2 border-dashed border-ink-faint align-middle" />Période d’avant</span>
-      </div>
-      <div ref={boite} className="relative h-[250px]">
-          <svg className="absolute inset-0 h-full w-full" role="img" aria-label="Ventes par jour">
-            {[0, dessin.haut / 2, dessin.haut].map((v) => (
-              <g key={v}>
-                <line x1={46} x2={taille.l - 8} y1={dessin.Y(v)} y2={dessin.Y(v)} className="stroke-line" />
-                <text x={38} y={dessin.Y(v) + 4} textAnchor="end" className="fill-ink-faint text-xs">{compact(v)}</text>
-              </g>
-            ))}
-            {dessin.ligne.length > 1 && (
-              <path d={`M${dessin.ligne.join('L')}L${dessin.X(serie.length - 1)},${dessin.base}L${dessin.X(0)},${dessin.base}Z`} className="fill-red opacity-[0.07]" />
-            )}
-            <polyline points={dessin.avant.join(' ')} fill="none" strokeWidth={1.5} strokeDasharray="4 4" className="stroke-ink-faint" />
-            <polyline points={dessin.ligne.join(' ')} fill="none" strokeWidth={2.2} strokeLinejoin="round" className="stroke-ink" />
-            {serie[serie.length - 1]?.ca != null && (
-              <circle cx={dessin.X(serie.length - 1)} cy={dessin.Y(serie[serie.length - 1].ca as number)} r={4.5} strokeWidth={2} className="fill-red stroke-paper" />
-            )}
-            {etiquettes.map((i) => (
-              <text key={i} x={dessin.X(i)} y={taille.h - 6} textAnchor={i === 0 ? 'start' : i === serie.length - 1 ? 'end' : 'middle'} className="fill-ink-faint text-xs">
-                {date(serie[i].date)}
-              </text>
-            ))}
-          </svg>
-      </div>
-    </Bloc>
-  );
-}
-
-/* ---------------- Créas qui vendent ---------------- */
-
-function CreasQuiVendent({top}: {top: ReturnType<typeof useDonnees>['creations']}) {
-  return (
-    <div className="grid grid-cols-2 gap-3.5 sm:grid-cols-5">
-      {top.map((c, i) => (
-        <div key={c.id} className={cn('flex min-w-0 flex-col gap-2', i === 4 && 'hidden sm:flex')}>
-          <VignetteCrea creation={c} className="max-w-[150px]" />
-          <p className="text-sm font-medium leading-snug">{c.titre}</p>
-          <p className="text-[13px] text-ink-muted tabular-nums"><b className="text-ink">{nombre(c.ventes)} vente{c.ventes > 1 ? 's' : ''}</b>{c.vues ? ` · ${compact(c.vues)} vues` : ''}</p>
-          {c.createur && <p className="text-[13px] text-ink-faint">{c.createur}</p>}
-        </div>
-      ))}
+      {modules.studio&&<Meilleures key={debut+fin} debut={debut} fin={fin}/>}
     </div>
-  );
+    {(params.has('actions')||panneau==='actions')&&<Fenetre titre="Demandes de l’agence" fermer={fermer}>
+      {!urgences.length&&<p className="text-sm text-ink-muted">Vous n’avez aucune demande en attente.</p>}
+      <div className="divide-y divide-line">{urgences.map(x=><LigneSuivi key={x.id} ligne={x} onFait={recharger}/>)}
+        {!urgences.length&&<p>Tout est à jour.</p>}</div>
+    </Fenetre>}
+    {(panneau==='stock'||panneau==='demandes')&&<Fenetre titre={panneau==='stock'?'Stocks faibles':'Écrire à Pulse Media'} fermer={fermer}>
+      {panneau==='stock'&&stock.map((x,i)=><div key={i} className="pm-stock-info"><strong>{x.produit}</strong>
+        <p>{nombre(x.stock)} unité{x.stock!==1?'s':''} en stock · {x.jours<1?'moins d’un jour':x.jours+' j'} de ventes au rythme actuel</p></div>)}
+      <Demandes demandes={demandes} onFait={recharger}/>
+    </Fenetre>}
+  </>;
+}
+
+export function Indicateurs({vue:v}:{vue:Vue}) {
+  const a=v.periode,b=v.avant;
+  const clos=v.fenetre.fin<jourUTC();
+  const complet=clos&&a.jours_ca===v.fenetre.jours&&b.jours_ca===v.fenetre.jours;
+  const kpis=[
+    ['CA net',a.ca,b.ca,euro],['Dépenses pub',a.depense,b.depense,euro],
+    ['Commandes',a.commandes,b.commandes,nombre],['Panier moyen',panier(a),panier(b),euro],
+    ['Nouveaux clients',a.nouveaux_clients,b.nouveaux_clients,nombre],
+    ['CA net / dépenses pub',a.jours_ca===v.fenetre.jours?rendement(a):null,rendement(b),(n:number)=>ratio(n,2)],
+  ] as const;
+  const cartes=kpis.map(([titre,x,y,format])=>{
+    if(x===null||!Number.isFinite(x))return null;
+    const variation=complet&&titre!=='Dépenses pub'&&titre!=='CA net / dépenses pub'&&y!=null&&y>0?ecartPct(x,y):null;
+    return <div key={titre} className="rounded-card bg-paper" title={titre==='CA net / dépenses pub'?'Tous les canaux de vente sont inclus.':variation!=null?'Évolution par rapport à la période précédente.':undefined}>
+      <p>{titre}</p><div className="flex items-center gap-2"><b>{format(x)}</b><Ecart valeur={variation}/></div>
+    </div>;
+  }).filter(Boolean);
+  return cartes.length?<div>
+    <BandeKPI>{cartes}</BandeKPI>
+    {a.jours_ca>0&&a.jours_ca<v.fenetre.jours&&<p className="text-sm text-ink-muted pt-2">Ventes disponibles sur {a.jours_ca} jour{a.jours_ca>1?'s':''} sur {v.fenetre.jours}.</p>}
+  </div>:null;
+}
+
+export function Objectif({vue}:{vue:Vue}) {
+  const o=vue.objectif;
+  if(!o?.ca_objectif||o.ca_objectif<0||o.ca_mois==null||!o.jour||!o.jours_mois)return null;
+  const mois=new Date(o.mois+'-01T00:00:00Z').toLocaleDateString('fr-FR',{month:'long',timeZone:'UTC'});
+  const progression=o.ca_mois*100/o.ca_objectif;
+  const largeur=Math.max(0,Math.min(100,progression));
+  const projection=projectionMois(vue);
+  return <Bloc titre={`Objectif ${'ao'.includes(mois[0])?'d’':'de '}${mois}`} className="pm-objectif" action={<span className="text-sm font-medium rounded-pill bg-inset px-2.5 py-1">{Math.round(progression)} %</span>}>
+    <div><div className="flex items-baseline flex-wrap gap-x-2"><strong className="text-3xl tracking-tight">{euro(o.ca_mois)}</strong><span className="text-ink-muted text-sm">sur {euro(o.ca_objectif)}</span></div>
+      <div className="bg-inset rounded-pill h-2.5 mt-3 overflow-hidden" role="progressbar" aria-label="Progression" aria-valuenow={Math.round(largeur)}><div className="bg-red h-full rounded-pill" style={{width:largeur+'%'}}/></div></div>
+    {projection!=null&&<div className="pm-bilan"><p>Projection fin de mois<b>≈ {euro(Math.round(projection))}</b></p></div>}
+  </Bloc>;
+}
+
+export function Origines({vue}:{vue:Vue}) {
+  const modules=useModules();
+  const {liste,premier,dernier,total}=origines(vue,modules.createurs);
+  if(!liste.length)return null;
+  const max=Math.max(1,total.ca??0,...liste.map(c=>c.ca??0));
+  return <Bloc titre="D’où viennent vos ventes" className="pm-origine">
+    <table><thead><tr><th>Canal</th>
+      {premier&&<th>Premier contact<small>Nouveaux clients</small></th>}
+      {dernier&&<th>Dernier contact<small>CA attribué</small></th>}
+    </tr></thead>
+    <tbody>{liste.map(c=><tr key={c.canal}>
+      <th scope="row">{NOM_CANAL_VUE[c.canal]??c.canal}</th>
+      {premier&&<td>{c.clients==null?'—':<>{nombre(c.clients)} {total.clients?<small>{Math.round(100*c.clients/total.clients)} %</small>:null}</>}</td>}
+      {dernier&&<td><div>{c.ca!=null&&<span className="pm-rail"><span style={{width:Math.max(0,100*c.ca/max)+'%'}}/></span>}<b>{c.ca==null?'—':euro(c.ca)}</b></div></td>}
+    </tr>)}</tbody>
+    <tfoot><tr><th>Total attribué</th>{premier&&<td>{nombre(total.clients??0)}</td>}{dernier&&<td>{euro(total.ca??0)}</td>}</tr></tfoot></table>
+    {premier&&total.clients!==vue.premier_contact.nouveaux&&<small className="text-ink-muted">Premier contact connu pour {total.clients} nouveaux clients sur {vue.premier_contact.nouveaux}.</small>}
+  </Bloc>;
+}
+
+export function Ventes({vue}:{vue:Vue}) {
+  const points=vue.serie.filter(p=>p.ca!=null);
+  if(points.length<2)return null;
+  return <Graphe key={vue.fenetre.debut+vue.fenetre.fin} vue={vue}/>;
+}
+
+function Graphe({vue}:{vue:Vue}) {
+  const [comparaison,compare]=useState(false),[pos,pointer]=useState<number|null>(null);
+  const [largeur,resize]=useState(550);
+  const ref=useRef<HTMLDivElement>(null);
+  useEffect(()=>{
+    const obs=new ResizeObserver(([e])=>resize(Math.max(100,e.contentRect.width)));
+    obs.observe(ref.current!);
+    return()=>obs.disconnect();
+  },[]);
+  const pts=vue.serie,n=pts.length,h=148,g=largeur>370?68:58,w=largeur-g-8;
+  const comparable=vue.fenetre.fin<jourUTC() && pts.every(p=>p.ca!=null && p.ca_avant!=null);
+  const afficher=comparable && comparaison;
+  const valeurs=pts.flatMap(p=>[p.ca??0,afficher?p.ca_avant??0:0]);
+  const max=Math.max(1,...valeurs),min=Math.min(0,...valeurs);
+  const x=(i:number)=>g+w*i/(n-1),y=(m:number)=>h-(h-12)*(m-min)/(max-min);
+  // Une interruption dans la collecte crée une coupure, jamais une chute à zéro.
+  const chemin=(cle:'ca'|'ca_avant')=>pts.map((p,i)=>{
+    const valeur=p[cle];
+    if(valeur==null)return '';
+    return (pts[i-1]?.[cle]==null?'M':'L')+x(i)+' '+y(valeur);
+  }).join(' ');
+  const nb=largeur<290?2:largeur<360?3:largeur<480?4:largeur<580?5:7;
+  const indexes=Array.from({length:Math.min(nb,n)},(_,i)=>Math.round(i*(n-1)/(Math.min(nb,n)-1)));
+  const actif=Math.min(n-1,pos??pts.reduce((a,p,i)=>p.ca==null?a:i,0));
+  const courant=pts[actif];
+  const etiquette=dateCourte(courant.date)+' · '+(courant.ca==null?'Non reçu':euro(courant.ca));
+  const marque=(clientX:number)=>pointer(Math.min(n-1,Math.max(0,Math.round((clientX-ref.current!.getBoundingClientRect().left-g)/w*(n-1)))));
+  return <Bloc titre="Ventes dans le temps" className="pm-courbe" action={comparable&&
+    <button type="button" aria-pressed={afficher} onClick={()=>compare(!afficher)} className={'text-sm px-3 py-1 rounded-pill '+(afficher?'bg-ink text-paper':'bg-paper border border-line text-ink-muted')}>{afficher?'Période précédente ×':'Comparer'}</button>}>
+    <div ref={ref} className="pm-graphe" tabIndex={0} role="slider" aria-label="Chiffre d’affaires au fil du temps" aria-valuemin={1} aria-valuemax={n} aria-valuenow={actif+1} aria-valuetext={etiquette}
+      onKeyDown={e=>{if(['ArrowLeft','ArrowRight'].includes(e.key)){e.preventDefault();pointer(Math.max(0,Math.min(n-1,actif+(e.key==='ArrowLeft'?-1:1))))}}}
+      onPointerDown={e=>marque(e.clientX)} onPointerMove={e=>marque(e.clientX)} onPointerLeave={e=>{if(e.pointerType==='mouse')pointer(null)}} onBlur={()=>pointer(null)}>
+      <svg width="100%" height="180" aria-hidden>
+        {[0,1,2,3].map(i=>{
+          const val=min+i*(max-min)/3;
+          return <g key={i}><line x1={g} x2={g+w} y1={y(val)} y2={y(val)} stroke="var(--line)"/>
+            <text x={g-9} y={y(val)+4} textAnchor="end">{val.toLocaleString('fr-FR',{style:'currency',currency:'EUR',notation:'compact',maximumFractionDigits:1})}</text></g>;
+        })}
+        {indexes.map(i=><text key={i} x={x(i)} y="173" textAnchor={i===0?'start':i===n-1?'end':'middle'}>{dateCourte(pts[i].date)}</text>)}
+        {afficher&&<path d={chemin('ca_avant')} stroke="var(--ink-3)" fill="none" strokeWidth="1.7" strokeDasharray="4 4"/>}
+        <path d={chemin('ca')} stroke="var(--ink)" fill="none" strokeWidth="2.3" strokeLinejoin="round" strokeLinecap="round"/>
+        {pts.map((p,i)=>p.ca!=null&&pts[i-1]?.ca==null&&pts[i+1]?.ca==null?<circle key={i} cx={x(i)} cy={y(p.ca)} fill="var(--ink)" r="3"/>:null)}
+        {pos!==null&&<line x1={x(actif)} x2={x(actif)} y1="10" y2={h} stroke="var(--ink-3)" strokeDasharray="3 3"/>}
+        {courant.ca!==null&&<circle cx={x(actif)} cy={y(courant.ca)} r="5.5" stroke="white" strokeWidth="2" fill="var(--red)"/>}
+      </svg>
+      {pos!==null&&<div className="pm-tooltip" style={{left:Math.max(0,Math.min(largeur-170,x(actif)+(actif>n/2?-175:10)))}}>{etiquette}
+        {afficher&&courant.ca_avant!==null&&<div>Avant · {euro(courant.ca_avant)}</div>}</div>}
+    </div>
+  </Bloc>;
 }

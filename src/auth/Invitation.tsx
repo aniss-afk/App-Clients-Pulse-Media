@@ -11,7 +11,7 @@ import { CHAMP, Champ, Logo } from '../ui/qg';
  * L'ouverture d'un espace marque, par le lien unique reçu par e-mail.
  *
  * Quatre étapes : l'accès (mot de passe), la société (pour les
- * factures), la boutique (marge et objectifs), les outils que l'agence
+ * factures), le site de la boutique, les outils que l'agence
  * a demandé de relier. Seule la première est obligatoire : le compte
  * existe dès qu'elle est faite, et tout le reste peut attendre
  * (« Plus tard »), puis se reprendre dans Réglages et Vos outils.
@@ -42,9 +42,6 @@ export function Invitation({ onEntre }: { onEntre: () => void }) {
   const [adresse, setAdresse] = useState('');
   const [emailFacturation, setEmailFacturation] = useState('');
   const [site, setSite] = useState('');
-  const [marge, setMarge] = useState('');
-  const [objectif, setObjectif] = useState('');
-  const [budget, setBudget] = useState('');
 
   useEffect(() => {
     let vivant = true;
@@ -115,7 +112,7 @@ export function Invitation({ onEntre }: { onEntre: () => void }) {
           tva_intracom: tvaDepuisSiren(n.slice(0, 9)) ?? '',
         });
       } else if (etape === 2) {
-        await enregistrerProfil({ site, taux_marge: marge, objectif_mois: objectif, budget_mois: budget });
+        if (site.trim()) await enregistrerProfil({ site });
       }
       await suivante();
     } catch (err) {
@@ -197,13 +194,10 @@ export function Invitation({ onEntre }: { onEntre: () => void }) {
           <>
             <div>
               <h1 className="text-[28px] font-medium tracking-[-0.02em]">Votre boutique</h1>
-              <p className="text-sm text-ink-faint">Pour juger vos résultats sur votre rentabilité, pas sur une moyenne</p>
+              <p className="text-sm text-ink-faint">Indiquez le site principal de votre marque.</p>
             </div>
             <div className="grid gap-3.5 sm:grid-cols-2">
               <Champ libelle="Site" plein><input value={site} onChange={(e) => setSite(e.target.value)} inputMode="url" className={CHAMP} /></Champ>
-              <Champ libelle="Taux de marge brute (%)"><input value={marge} onChange={(e) => setMarge(e.target.value)} inputMode="decimal" placeholder="ex. 60" className={CHAMP} /></Champ>
-              <Champ libelle="Objectif de ventes par mois (€)"><input value={objectif} onChange={(e) => setObjectif(e.target.value)} inputMode="decimal" placeholder="ex. 25000" className={CHAMP} /></Champ>
-              <Champ libelle="Budget pub par mois (€)"><input value={budget} onChange={(e) => setBudget(e.target.value)} inputMode="decimal" placeholder="ex. 5000" className={CHAMP} /></Champ>
             </div>
           </>
         )}
@@ -212,7 +206,7 @@ export function Invitation({ onEntre }: { onEntre: () => void }) {
           <>
             <div>
               <h1 className="text-[28px] font-medium tracking-[-0.02em]">Vos outils</h1>
-              <p className="text-sm text-ink-faint">Reliez-les maintenant ou plus tard depuis Vos outils. Nous n’y lisons que vos résultats.</p>
+              <p className="text-sm text-ink-faint">Reliez vos comptes maintenant ou depuis Vos outils dans les réglages.</p>
             </div>
             <ListeOutils outils={outils} onChange={() => void lireOutils().then(setOutils)} />
           </>

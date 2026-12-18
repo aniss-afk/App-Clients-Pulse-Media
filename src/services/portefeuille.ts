@@ -1,8 +1,10 @@
 export type Jour = {
   date: string; ca: number | null; commandes: number | null;
+  depenses_par_canal?: Record<string,number>; arrivees_par_canal?: Record<string,number>; sessions?:number;
   depense: number | null; provisoire: boolean;
 };
-export type Boutique = { nom: string; sync: string | null; jours: Jour[] };
+export type Produit = { nom:string; stock:number; vendues:number; releve:string|null };
+export type Boutique = { produits?: Produit[] | null; nom: string; sync: string | null; jours: Jour[] };
 export type Groupe = { date: string; marques: [Boutique, Boutique] };
 
 export function decalage(iso: string, jours: number) {

@@ -1,12 +1,13 @@
+import { useModules } from './Modules';
+import { visible } from './services/modules';
 import { usePortefeuille, Portefeuille, ChoixMarque } from './pages/Portefeuille';
-import { createContext, useContext, useEffect, useState } from 'react';
+import { createContext, useContext, useEffect } from 'react';
 import { NavLink, Outlet, useLocation } from 'react-router-dom';
-import { BarChart3, Settings2, Clapperboard, LayoutGrid, LogOut, Plug, Route, Users } from 'lucide-react';
+import { BarChart3, Settings2, Clapperboard, LayoutGrid, LogOut, FolderOpen, Users } from 'lucide-react';
 import { DonneesProvider, useDonnees } from './donnees';
 import { deconnecter } from './auth/supabase';
 import { useMoi } from './auth/Porte';
-import { aRelierParLaMarque } from './services/blocs';
-import { lireOutils } from './services/vue';
+import { parametrePeriode } from './pages/Portefeuille';
 import { Logo } from './ui/qg';
 import { Cloche } from './ui/Cloche';
 import { cn } from './lib';
@@ -28,27 +29,24 @@ function Menu() {
   const moi = useMoi();
   const etat = useContext(Espace)!;
   const { pathname, search } = useLocation();
-  const racine = pathname.replace(/\/performance$/, '');
+  const racine = pathname.replace(/\/(performance|dossiers)$/, '');
   const { creations, briefs, profils } = useDonnees();
-  const [outilsAFaire, setOutilsAFaire] = useState(0);
-  useEffect(() => {
-    lireOutils().then((l) => setOutilsAFaire(l.filter(aRelierParLaMarque).length)).catch(() => setOutilsAFaire(0));
-  }, []);
-
+  const periode = parametrePeriode(search);
   const aValider = creations.filter((c) => c.statut === 'a_valider').length + briefs.filter((b) => b.statut === 'a_valider').length;
   const aTrancher = profils.filter((p) => p.etape === 'chez_client' && p.choix === null).length;
   const nom = moi?.marque ?? 'Mon espace';
+  const droits = useModules();
   const pages = etat.secondaire ? [
-    { vers: racine + search, nom: 'Vue d’ensemble', Icone: LayoutGrid, n: 0, fin: true },
-    { vers: racine + '/performance' + search, nom: 'Performances', Icone: BarChart3, n: 0 },
+    { vers: racine + periode, nom: 'Vue d’ensemble', Icone: LayoutGrid, n: 0, fin: true },
+    { vers: racine + '/performance' + periode, nom: 'Performances', Icone: BarChart3, n: 0 },
+    ...(droits.rachats && racine === '/portefeuille/boutique' && import.meta.env.VITE_TOC_API === 'https://vendeur.tradeorcash.fr'
+      ? [{ vers: racine + '/dossiers' + periode, nom: 'Dossiers', Icone: FolderOpen, n: 0 }] : []),
   ] : [
-    { vers: '/', nom: 'Vue d’ensemble', Icone: LayoutGrid, n: 0, fin: true },
-    { vers: '/performance', nom: 'Performances', Icone: BarChart3, n: 0 },
+    { vers: '/' + periode, nom: 'Vue d’ensemble', Icone: LayoutGrid, n: 0, fin: true },
+    { vers: '/performance' + periode, nom: 'Performances', Icone: BarChart3, n: 0 },
     { vers: '/creations', nom: 'Créations', Icone: Clapperboard, n: aValider },
     { vers: '/createurs', nom: 'Créateurs', Icone: Users, n: aTrancher },
-    { vers: '/suivi', nom: 'Suivi', Icone: Route, n: 0 },
-    { vers: '/outils', nom: 'Vos outils', Icone: Plug, n: outilsAFaire },
-  ];
+  ].filter(p => visible(droits, p.vers));
   const lien = ({ isActive }: { isActive: boolean }) =>
     cn('group flex flex-none items-center gap-3 whitespace-nowrap rounded-box px-3 py-2.5 font-medium',
       isActive ? 'bg-paper text-ink [&_svg]:text-red' : 'text-ink-muted hover:text-ink');
@@ -73,7 +71,7 @@ function Menu() {
         <NavLink to="/reglages" className={({isActive})=>cn(lien({isActive}), 'md:hidden')}><Settings2 className="h-4 w-4" aria-hidden/>Réglages</NavLink>
       </nav>
       <div className="mt-auto hidden items-center gap-1 border-t border-line-strong px-1 pt-3.5 md:flex">
-        <NavLink to="/reglages" className={({ isActive }) => cn('flex min-w-0 flex-1 items-center gap-2.5 rounded-box px-1.5 py-1.5 text-sm', isActive && 'bg-paper')}>
+        <NavLink to="/reglages" aria-label="Réglages" className={({ isActive }) => cn('flex min-w-0 flex-1 items-center gap-2.5 rounded-box px-1.5 py-1.5 text-sm', isActive && 'bg-paper')}>
           <span className="grid h-[34px] w-[34px] flex-none place-items-center rounded-pill bg-paper text-[12.5px] font-bold text-ink-muted">
             {(moi?.nom ?? moi?.email ?? '?').slice(0, 2).toUpperCase()}
           </span>
@@ -92,11 +90,16 @@ function Menu() {
 
 export function Coquille() {
   const moi = useMoi();
-  return <EspaceConnecte key={moi?.id} />;
+  return <EspaceConnecte key={moi?.id + '/' + moi?.clientId} />;
 }
 
 function EspaceConnecte() {
   const etat = usePortefeuille();
+  const { pathname, hash } = useLocation();
+  useEffect(() => {
+    if (hash === '#documents') document.getElementById('documents')?.scrollIntoView();
+    else window.scrollTo(0,0);
+  }, [pathname, hash]);
   return (
     <Espace.Provider value={etat}><DonneesProvider>
       <div className="grid min-h-screen grid-cols-[minmax(0,1fr)] content-start gap-3 bg-paper p-2 sm:gap-4 sm:p-4 text-ink md:grid-cols-[232px_minmax(0,1fr)]">

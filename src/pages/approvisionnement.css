@@ -1,0 +1,20 @@
+.appro-grille{container:reservations/inline-size;display:flex;flex-wrap:wrap;gap:16px;align-items:flex-start}
+.appro-grille>section{flex:1 1 270px;gap:20px}
+.appro-grille>section+section{flex:2 1 496px}
+.appro-choix{display:flex;padding:3px;background:var(--panel,#f4f4f6);border-radius:24px}
+.appro-choix button{border-radius:20px;padding:6px 12px;color:var(--ink-2);font-size:13px}
+.appro-choix button[aria-pressed=true]{background:white;color:var(--ink);box-shadow:0 1px 3px #0001}
+.appro-resume{display:grid;gap:4px;color:var(--ink-2);font-size:14px}
+.appro-resume b{color:var(--ink);font-weight:600;letter-spacing:-.03em;font-size:28px}
+.appro-row{display:grid;grid-template-columns:minmax(0,2.1fr) repeat(3,minmax(55px,.66fr));gap:14px;text-align:right;align-items:center;font-size:14px;font-variant-numeric:tabular-nums}
+.appro-row:first-child{padding-bottom:10px;font-size:13px}
+.appro-row+.appro-row{border-top:1px solid var(--line);padding:13px 0}
+.appro-row>:first-child{text-align:left}
+.appro-piste{height:6px;background:var(--line);overflow:hidden;border-radius:20px;margin-top:6px}
+.appro-piste div{height:100%;border-radius:20px}
+@container reservations (max-width:510px){
+ .appro-row{grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;text-align:left}
+ .appro-row:first-child{display:none}
+ .appro-row>:first-child{grid-column:1/-1}
+ .appro-row [data-label]:before{display:block;content:attr(data-label);font-size:12px;color:var(--ink-2)}
+}
