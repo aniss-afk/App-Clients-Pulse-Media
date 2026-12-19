@@ -1,3 +1,4 @@
+import { sourcesReconnexion } from '../src/services/reconnexionGoogle';
 import { resumeGoogle } from '../src/services/relevesGoogle';
 import { mesures } from '../src/services/portefeuille';
 import { aRelierParLaMarque, blocsDisponibles } from '../src/services/blocs';
@@ -22,6 +23,27 @@ const caDe = (periode: Periode, montant = 100): CaJour[] => joursDePeriode(perio
 const pubDe = (periode: Periode, plateforme: Plateforme = 'meta', depense = 20): MetriqueJour[] => joursDePeriode(periode).map(date => ({date,plateforme,depense,impressions:100,clics:10,conversions:2,revenuAttribue:100}));
 let n=0;
 function test(titre: string, verifier: () => void) { verifier(); n++; console.log(`✓ ${titre}`); }
+
+test('Reconnexion Google sans choix modifiable, pour les seules sources présentes', () => {
+  const ads = { id: '1234567890', nom: 'Publicité' };
+  const ga4 = { id: '101', nom: 'Analytics' };
+  const site = { id: 'sc-domain:example.test', nom: 'Site' };
+  const merchant = { id: '202', nom: 'Marchand' };
+  const catalogue = { ga4: [ga4], search_console: [site], google_merchant: [merchant] };
+  const complet = sourcesReconnexion({ comptes: [ads], catalogue });
+  assert.equal(complet?.compte, ads.id);
+  assert.deepEqual(complet?.selection, { ga4: ga4.id, search_console: site.id, google_merchant: merchant.id });
+  assert.deepEqual(complet?.lignes.map(l=>l.source), [ads, ga4, site, merchant]);
+  assert.deepEqual(sourcesReconnexion({ comptes: [ads] })?.selection, {});
+  const analytique = sourcesReconnexion({ comptes: [], catalogue: { ga4: [ga4] } });
+  assert.equal(analytique?.compte, undefined);
+  assert.deepEqual(analytique?.selection, { ga4: ga4.id });
+  assert.equal(sourcesReconnexion({ comptes: [] }), null);
+  assert.equal(sourcesReconnexion({ comptes: [ads, ads] }), null);
+  assert.equal(sourcesReconnexion({ comptes: [ads], catalogue: { ga4: [ga4, ga4] } }), null);
+  assert.equal(sourcesReconnexion({ comptes: [ads], catalogue: { ga4: [] } }), null);
+  assert.equal(sourcesReconnexion({ comptes: [ads], alertes: ['Accès incomplet'] }), null);
+});
 
 test('GA4 distingue zéro mesuré, période vérifiée vide, premier relevé et erreur', () => {
   const lien = { plateforme: 'ga4', statut: 'actif' } as const;

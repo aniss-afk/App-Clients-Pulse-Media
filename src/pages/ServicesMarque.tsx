@@ -2,9 +2,13 @@ import {useEffect,useState} from 'react';
 import {appelerRegie,autoriser,type Lien} from '../services/regies';
 import { RelevesGoogle } from './RelevesGoogle';
 const bouton='rounded-pill border border-line px-3.5 py-2 text-sm disabled:opacity-50';
-export function ServicesMarque({outil,relie,lien}:{outil:'google'|'shopify';relie:boolean;lien:boolean}){
+export function ServicesMarque({outil,relie,lien,reconnectable,setReconnectable}:{
+  outil:'google'|'shopify';relie:boolean;lien:boolean;
+  reconnectable:boolean;setReconnectable:(autorise:boolean)=>void;
+}){
   const [complet,setComplet]=useState(false);
   const [dispo,setDispo]=useState(false);
+  const [peutCompleter,setPeutCompleter]=useState<boolean>();
   const [domaine,setDomaine]=useState('');
   const [liens,setLiens]=useState<Lien[]>([]);
   const [erreur,setErreur]=useState('');
@@ -16,14 +20,21 @@ export function ServicesMarque({outil,relie,lien}:{outil:'google'|'shopify';reli
       setDomaine(r.domaine??'');
       setLiens(r.liens??[]);
       setComplet(r.complet===true);
+      setReconnectable(r.reconnectable===true);
+      setPeutCompleter(r.peutCompleter);
       setDispo(true);
-    }).catch(()=>{if(actif)setErreur('Vérification indisponible. Réessayez en rechargeant la page.')});
+    }).catch(()=>{
+      if(actif){
+        setReconnectable(false);
+        setErreur('Vérification indisponible. Réessayez en rechargeant la page.');
+      }
+    });
     return ()=>{actif=false};
-  },[outil]);
-  async function lancer(){
+  },[outil,setReconnectable]);
+  async function lancer(action:'depart'|'reconnecter'='depart'){
     if(attente)return;
     setAttente(true);setErreur('');
-    try{await autoriser(outil)}
+    try{await autoriser(outil,action)}
     catch(e){setErreur((e as Error).message);setAttente(false)}
   }
   if(outil==='shopify')return <div className="ml-12 mt-2 text-sm">
@@ -49,9 +60,13 @@ export function ServicesMarque({outil,relie,lien}:{outil:'google'|'shopify';reli
       <p className="mt-2">Pulse Media consulte les performances publicitaires, le trafic, les recherches et les diagnostics produits de votre marque. Les autorisations Google Ads et Merchant Center incluent des droits de modification. La connexion et ses relevés ne modifient aucune campagne ni aucun produit.</p>
       <p className="mt-2"><a className="underline" href="https://bypulsemedia.fr/confidentialite" target="_blank" rel="noopener noreferrer">Confidentialité</a> · <a className="underline" href="https://myaccount.google.com/connections" target="_blank" rel="noopener noreferrer">Gérer les accès Google</a></p>
     </details>
-    {!!liens.length && <RelevesGoogle liens={liens}/>}
-    {dispo&&complet&&relie&&liens.filter(l=>l.statut==='actif').length<3&&
-      <button type="button" className={bouton+' mt-2'} disabled={attente} onClick={()=>void lancer()}>Compléter la connexion Google</button>}
+    {(liens.length>0 || (relie && reconnectable)) && <RelevesGoogle liens={liens}/>}
+    {dispo && <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+      {complet && (relie || reconnectable) && (peutCompleter ?? (reconnectable ? liens.length < 3 : liens.filter(l=>l.statut==='actif').length < 3)) &&
+        <button type="button" className={bouton} disabled={attente} onClick={()=>void lancer()}>Compléter la connexion Google</button>}
+      {reconnectable && <button type="button" className="py-2 font-medium underline underline-offset-4 disabled:opacity-50"
+        disabled={attente} onClick={()=>void lancer('reconnecter')}>Reconnecter Google</button>}
+    </div>}
     {erreur&&<p role="alert">{erreur}</p>}
   </div>;
 }
