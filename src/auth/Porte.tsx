@@ -62,7 +62,36 @@ export function Porte({ children }: { children: ReactNode }) {
     );
   }
 
+  if (profil.marqueInaccessible) return <AccesIndisponible sansMarque />;
   return <Contexte.Provider value={profil}>{children}</Contexte.Provider>;
+}
+
+export function AccesIndisponible({ sansMarque = false }: { sansMarque?: boolean }) {
+  const [sortie, setSortie] = useState(false);
+  return (
+    <main className="min-h-screen bg-cream grid place-items-center px-5 py-10">
+      <div className="w-full max-w-[470px]">
+        <Logo className="h-[22px] w-auto mb-9" />
+        <h1 className="text-3xl font-bold tracking-[-0.03em] text-balance">
+          {sansMarque ? 'Aucune marque accessible' : 'Espace indisponible'}
+        </h1>
+        <p className="mt-4 text-md leading-relaxed">
+          {sansMarque
+            ? 'Ce compte ne permet pas d’ouvrir votre espace marque. Utilisez l’adresse qui a reçu votre invitation.'
+            : 'Nous n’avons pas pu charger votre marque. Réessayez ou connectez-vous avec un autre compte.'}
+        </p>
+        <p className="mt-3 text-sm text-ink-muted">Changer de compte vous déconnecte de cet espace sur ce navigateur.</p>
+        <div className="mt-7 flex flex-wrap items-center gap-x-6 gap-y-2">
+          <button type="button" disabled={sortie} onClick={() => { setSortie(true); void deconnecter(); }}
+            className="rounded-pill bg-ink px-5 py-3 text-paper font-medium disabled:opacity-60">
+            {sortie ? 'Déconnexion…' : 'Changer de compte'}
+          </button>
+          <button type="button" disabled={sortie} onClick={() => window.location.reload()}
+            className="py-3 text-ink-muted hover:text-ink underline underline-offset-4">Réessayer</button>
+        </div>
+      </div>
+    </main>
+  );
 }
 
 function Attente() {
