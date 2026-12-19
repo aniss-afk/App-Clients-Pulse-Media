@@ -1,3 +1,4 @@
+import { resumeGoogle } from '../src/services/relevesGoogle';
 import { mesures } from '../src/services/portefeuille';
 import { aRelierParLaMarque, blocsDisponibles } from '../src/services/blocs';
 import type { VueEnsemble } from '../src/services/vue';
@@ -21,6 +22,29 @@ const caDe = (periode: Periode, montant = 100): CaJour[] => joursDePeriode(perio
 const pubDe = (periode: Periode, plateforme: Plateforme = 'meta', depense = 20): MetriqueJour[] => joursDePeriode(periode).map(date => ({date,plateforme,depense,impressions:100,clics:10,conversions:2,revenuAttribue:100}));
 let n=0;
 function test(titre: string, verifier: () => void) { verifier(); n++; console.log(`✓ ${titre}`); }
+
+test('GA4 distingue zéro mesuré, période vérifiée vide, premier relevé et erreur', () => {
+  const lien = { plateforme: 'ga4', statut: 'actif' } as const;
+  const dates = { du: '2026-12-01', au: '2026-12-18' };
+  assert.deepEqual(resumeGoogle(lien, { ...dates, sessions: 0 }), { periode: '1 déc. – 18 déc. 2026', valeur: '0 session' });
+  assert.equal(resumeGoogle(lien, { ...dates, sessions: 12 }).valeur, '12 sessions');
+  assert.equal(resumeGoogle(lien, { ...dates, vide: true }).valeur, 'Aucune donnée sur cette période');
+  assert.equal(resumeGoogle(lien, null).valeur, 'Relevé indisponible');
+  assert.equal(resumeGoogle({ ...lien, statut: 'a_tester' }, null).valeur, 'Premier relevé en attente');
+  assert.equal(resumeGoogle({ ...lien, statut: 'erreur' }, { ...dates, sessions: 12 }).valeur, 'Accès à vérifier');
+  assert.equal(resumeGoogle({ ...lien, statut: 'pause' }, { ...dates, sessions: 12 }).valeur, 'En pause');
+});
+
+test('Google limite les champs au service concerné et ignore les relevés mal formés', () => {
+  const r = { du: '2026-12-18', au: '2026-12-18', produits: 2, clics: 1, impressions: 9, pays: 'FR', brut: 'privé' };
+  const lien = { plateforme: 'search_console', statut: 'actif' } as const;
+  assert.deepEqual(resumeGoogle(lien, r), { periode: '18 déc. 2026', valeur: '1 clic · 9 impressions' });
+  assert.equal(resumeGoogle(lien, { ...r, clics: null }).valeur, '9 impressions');
+  assert.equal(resumeGoogle({ ...lien, plateforme: 'google_merchant' }, r).valeur, '2 produits actifs · FR');
+  for (const invalide of [{ ...r, au: '2026-12-17' }, { ...r, au: '2026-02-31' }, { ...r, clics: -2, impressions: 'privé' }]) {
+    assert.deepEqual(resumeGoogle(lien, invalide), { valeur: 'Relevé indisponible' });
+  }
+});
 
 test('Deux boutiques : journées communes, ventes nulles, panier pondéré et journée provisoire', () => {
   const j = (date: string, ca: number, commandes: number, provisoire = false) => ({ date, ca, commandes, provisoire, depense: null });

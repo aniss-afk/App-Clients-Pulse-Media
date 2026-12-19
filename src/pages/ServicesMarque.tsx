@@ -1,5 +1,6 @@
 import {useEffect,useState} from 'react';
-import {appelerRegie,autoriser,services,type Lien} from '../services/regies';
+import {appelerRegie,autoriser,type Lien} from '../services/regies';
+import { RelevesGoogle } from './RelevesGoogle';
 const bouton='rounded-pill border border-line px-3.5 py-2 text-sm disabled:opacity-50';
 export function ServicesMarque({outil,relie,lien}:{outil:'google'|'shopify';relie:boolean;lien:boolean}){
   const [complet,setComplet]=useState(false);
@@ -48,7 +49,7 @@ export function ServicesMarque({outil,relie,lien}:{outil:'google'|'shopify';reli
       <p className="mt-2">Pulse Media consulte les performances publicitaires, le trafic, les recherches et les diagnostics produits de votre marque. Les autorisations Google Ads et Merchant Center incluent des droits de modification. La connexion et ses relevés ne modifient aucune campagne ni aucun produit.</p>
       <p className="mt-2"><a className="underline" href="https://bypulsemedia.fr/confidentialite" target="_blank" rel="noopener noreferrer">Confidentialité</a> · <a className="underline" href="https://myaccount.google.com/connections" target="_blank" rel="noopener noreferrer">Gérer les accès Google</a></p>
     </details>
-    {liens.map((l,i)=><p key={i} className="text-ink-muted">{services[l.plateforme]} · {l.statut==='actif'?'Relié':l.statut==='pause'?'En pause':l.statut==='a_tester'?'Premier relevé en attente':'À vérifier'}</p>)}
+    {!!liens.length && <RelevesGoogle liens={liens}/>}
     {dispo&&complet&&relie&&liens.filter(l=>l.statut==='actif').length<3&&
       <button type="button" className={bouton+' mt-2'} disabled={attente} onClick={()=>void lancer()}>Compléter la connexion Google</button>}
     {erreur&&<p role="alert">{erreur}</p>}
