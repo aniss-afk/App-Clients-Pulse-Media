@@ -8,13 +8,21 @@ async function lireGoogle() {
   if (error || !data || typeof data !== 'object' || Array.isArray(data)) {
     throw new Error('Relevés Google indisponibles.');
   }
-  return data as Partial<Record<Service, unknown>>;
+  return data as Partial<Record<Service | 'google_ads', unknown>>;
 }
 
 export function RelevesGoogle({ liens }: { liens: Lien[] }) {
   const { valeur, erreur, relire } = useReleve(lireGoogle);
+  const ads = !erreur && valeur?.google_ads
+    ? resumeGoogle({ plateforme: 'google_ads', statut: 'actif' }, valeur.google_ads) : null;
   return <div className="my-3">
     <dl className="divide-y divide-line border-y border-line" aria-label="Derniers relevés Google">
+      {ads?.periode && <div className="flex flex-col gap-1 py-3 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
+        <dt className="font-medium">Google Ads
+          <span className="block text-xs font-normal text-ink-muted">{ads.periode}</span>
+        </dt>
+        <dd className="font-medium tabular-nums sm:text-right">{ads.valeur}</dd>
+      </div>}
       {(Object.keys(services) as Service[]).map(service => {
         const lien = liens.find(l => l.plateforme === service);
         if (!lien) return null;

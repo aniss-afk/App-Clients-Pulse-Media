@@ -28,6 +28,7 @@ test('GA4 distingue zéro mesuré, période vérifiée vide, premier relevé et 
   const dates = { du: '2026-12-01', au: '2026-12-18' };
   assert.deepEqual(resumeGoogle(lien, { ...dates, sessions: 0 }), { periode: '1 déc. – 18 déc. 2026', valeur: '0 session' });
   assert.equal(resumeGoogle(lien, { ...dates, sessions: 12 }).valeur, '12 sessions');
+  assert.equal(resumeGoogle({plateforme:'google_ads', statut:'actif'}, { ...dates, clics:0, impressions:0 }).valeur, '0 clic · 0 impression');
   assert.equal(resumeGoogle(lien, { ...dates, vide: true }).valeur, 'Aucune donnée sur cette période');
   assert.equal(resumeGoogle(lien, null).valeur, 'Relevé indisponible');
   assert.equal(resumeGoogle({ ...lien, statut: 'a_tester' }, null).valeur, 'Premier relevé en attente');

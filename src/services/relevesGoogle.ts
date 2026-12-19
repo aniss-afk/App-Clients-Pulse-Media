@@ -15,7 +15,7 @@ function quantite(n: unknown, nom: string) {
 }
 
 /** Un zéro mesuré est un résultat. Seul un relevé vérifié vide l'indique explicitement. */
-export function resumeGoogle(lien: Lien, resultat: unknown): Resume {
+export function resumeGoogle(lien: Lien | { plateforme: 'google_ads'; statut: 'actif' }, resultat: unknown): Resume {
   if (lien.statut === 'pause') return { valeur: 'En pause' };
   const defaut = { valeur: lien.statut === 'actif' ? 'Relevé indisponible'
     : lien.statut === 'a_tester' ? 'Premier relevé en attente' : 'Accès à vérifier' };
@@ -29,7 +29,7 @@ export function resumeGoogle(lien: Lien, resultat: unknown): Resume {
   if (lien.statut !== 'actif') return defaut;
   let valeur;
   if (lien.plateforme === 'ga4') valeur = quantite(r.sessions, 'session');
-  if (lien.plateforme === 'search_console') {
+  if (lien.plateforme === 'search_console' || lien.plateforme === 'google_ads') {
     valeur = [quantite(r.clics, 'clic'), quantite(r.impressions, 'impression')].filter(Boolean).join(' · ');
   }
   if (lien.plateforme === 'google_merchant') {
