@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
 import { services,type Service,appelerRegie, Choix, Compte, nomRegie } from '../services/regies';
 import { Bloc, CHAMP } from '../ui/qg';
+import { sourcesReconnexion } from '../services/reconnexionGoogle';
 
-export function ChoixRegie({choix, fermer}:{choix:Choix;fermer:(message?:string)=>void}) {
+export function ChoixRegie({choix, fermer}:{choix:Choix;fermer:(message?:string, reconnecte?:boolean)=>void}) {
   const [liste,setListe]=useState<Compte[]|null>(null);
+  const [reconnexion, renouveler] = useState<ReturnType<typeof sourcesReconnexion>>(null);
   const [catalogue,setCatalogue]=useState<Partial<Record<Service,Compte[]>>>();
   const [sourcesChoisies,selectionner]=useState<Partial<Record<Service,string>>>({});
   const [alertes,alerter]=useState<string[]>([]);
@@ -16,6 +18,12 @@ export function ChoixRegie({choix, fermer}:{choix:Choix;fermer:(message?:string)
   useEffect(()=>{
     let actif=true;
     appelerRegie('lister',choix).then(r=>{if(actif){
+      if(r.reconnexion===true){
+        const sources=choix.outil==='google' && sourcesReconnexion(r);
+        if(!sources)throw new Error('Impossible de confirmer les sources Google. Vos connexions actuelles sont conservées.');
+        renouveler(sources);
+        return;
+      }
       if(r.catalogue){
         const uniques:Partial<Record<Service,string>>={};
         for(const s of Object.keys(services) as Service[]){
@@ -39,7 +47,7 @@ export function ChoixRegie({choix, fermer}:{choix:Choix;fermer:(message?:string)
       &&(Object.keys(services) as Service[]).every(k=>!catalogue[k]?.length||!!sourcesChoisies[k])
     : !!selection;
   async function terminer(annuler=false) {
-    if(verrou.current||(!annuler&&!valide))return;
+    if(verrou.current||(!annuler&&!reconnexion&&!valide))return;
     verrou.current=true;
     attendre(true);
     signaler('');
@@ -48,6 +56,12 @@ export function ChoixRegie({choix, fermer}:{choix:Choix;fermer:(message?:string)
         await appelerRegie('annuler',choix).catch(()=>undefined);
         fermer();
       } else {
+        if(reconnexion){
+          const r=await appelerRegie('valider',choix,reconnexion.compte,reconnexion.selection);
+          if(!r.relie || r.reconnexion!==true)throw new Error('Reconnexion Google non confirmée. Vérifiez vos accès.');
+          fermer(undefined,true);
+          return;
+        }
         const r=await appelerRegie('valider',choix,selection?.id,Object.fromEntries(Object.entries(sourcesChoisies).filter(([,v])=>v)));
         if(!r.relie)throw new Error('Connexion à vérifier.');
         const attente=r.resultats?.filter(x=>!x.ok).map(x=>services[x.cle as Service]??'Google Ads');
@@ -56,6 +70,26 @@ export function ChoixRegie({choix, fermer}:{choix:Choix;fermer:(message?:string)
     } catch(e) { signaler((e as Error).message); }
     finally { verrou.current=false; attendre(false); }
   }
+  if(reconnexion) return <Bloc titre="Reconnecter Google">
+    <p className="text-sm text-ink-muted">Seules les autorisations de ces sources seront renouvelées. Votre historique sera conservé.</p>
+    <dl className="my-4 divide-y divide-line border-y border-line text-sm">
+      {reconnexion.lignes.map(({ service, source }) =>
+        <div key={service} className="flex min-w-0 flex-col gap-1 py-3 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
+          <dt className="shrink-0 font-medium">{service==='ads' ? 'Google Ads' : services[service]}</dt>
+          <dd className="min-w-0 break-words sm:text-right">
+            {source.nom && source.nom!==source.id && <span className="block">{source.nom}</span>}
+            <span className="text-ink-muted">{source.id}</span>
+          </dd>
+        </div>)}
+    </dl>
+    {erreur && <p role="alert" className="mb-3 text-sm text-red-ink">{erreur}</p>}
+    <div className="flex flex-wrap items-center gap-3">
+      <button type="button" className="rounded-pill bg-ink px-4 py-2 text-sm text-paper disabled:opacity-50"
+        disabled={occupe} onClick={()=>void terminer()}>{occupe?'Traitement en cours…':'Confirmer la reconnexion'}</button>
+      <button type="button" className="px-1 py-2 text-sm underline underline-offset-4"
+        disabled={occupe} onClick={()=>void terminer(true)}>Annuler</button>
+    </div>
+  </Bloc>;
   return <Bloc titre={boutique?'Confirmer ma boutique':catalogue?'Mes sources Google':nomRegie[choix.outil]+' · Choisir le compte publicitaire'}>
     <fieldset disabled={occupe} className="min-w-0 space-y-3">
       <legend className="text-sm text-ink-muted">{boutique?'Vérifiez le domaine avant de rattacher cette boutique à votre espace.':catalogue?'Vérifiez chaque source avant de la relier à votre marque.':'Seuls les comptes annonceurs actifs en euros sont proposés.'}</legend>

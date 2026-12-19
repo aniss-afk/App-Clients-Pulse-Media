@@ -14,8 +14,10 @@ export function Outils() {
   const { valeur: outils, erreur, relire } = useReleve(lireOutils);
 
   const [retour,afficher]=useState(lireRetour);
+  const [reconnecte, confirmer]=useState(false);
   useEffect(retirerRetour,[]);
-  const fermer=(message?:string)=>{
+  const fermer=(message?:string, renouvellement=false)=>{
+    confirmer(renouvellement);
     sessionStorage.removeItem('pulse-regie-en-cours');
     afficher(message??null);
     void relire();
@@ -23,6 +25,7 @@ export function Outils() {
   return (
     <>
       <Titre titre="Vos outils" action={<Link to="/reglages" className="rounded-pill bg-paper px-4 py-2 text-sm">Réglages</Link>} />
+      {reconnecte && <p role="status" className="text-sm font-medium">Google est reconnecté. Vos sources et votre historique sont conservés.</p>}
       {typeof retour==='string' && <p role="alert" className="text-sm text-red-ink">{retour}</p>}
       {retour && typeof retour==='object'
         ? <ChoixRegie choix={retour} fermer={fermer}/>
@@ -49,6 +52,10 @@ export function ListeOutils({ outils, onChange }: { outils: OutilMarque[]; onCha
 
 function LigneOutil({ o, ouvert, onOuvrir, onFait }: { o: OutilMarque; ouvert: boolean; onOuvrir: () => void; onFait: () => void }) {
   const def = OUTILS[o.outil];
+  // Pour une source expirée, un seul parcours après la vérification des droits.
+  const [reconnectable, setReconnectable] = useState<boolean>();
+  const proteger = o.outil==='google' && import.meta.env.MODE!=='maquette' &&
+    (reconnectable || (o.reconnecter && reconnectable===undefined));
   const [valeur, setValeur] = useState(o.identifiant ?? '');
   const [enCours, setEnCours] = useState(false);
   const [faute, setFaute] = useState<string | null>(null);
@@ -89,7 +96,7 @@ function LigneOutil({ o, ouvert, onOuvrir, onFait }: { o: OutilMarque; ouvert: b
 
   /* Shopify : la marque installe l'app préparée pour sa boutique ; sans lien, l'agence s'en occupe. */
   const lienShopify = o.outil === 'shopify' ? lienShopifySur(o.lien) : null;
-  const direct = !o.gere_agence && (o.outil==='meta'||o.outil==='google') && import.meta.env.MODE!=='maquette' && o.etat!=='relie';
+  const direct = !proteger && !o.gere_agence && (o.outil==='meta'||o.outil==='google') && import.meta.env.MODE!=='maquette' && o.etat!=='relie';
   async function connecter(){
     if(enCours || (o.outil!=='meta'&&o.outil!=='google'))return;
     setEnCours(true); setFaute(null);
@@ -100,6 +107,7 @@ function LigneOutil({ o, ouvert, onOuvrir, onFait }: { o: OutilMarque; ouvert: b
     ? <span title="Relié" aria-label={`${def.nom} relié`} className="grid h-[34px] w-[34px] place-items-center rounded-pill bg-inset"><Check className="h-4 w-4" strokeWidth={2.4} aria-hidden /></span>
     : o.gere_agence
       ? <Etiquette ton="gris">À vérifier</Etiquette>
+    : proteger ? null
     : direct
       ? <button type="button" className="rounded-pill bg-ink px-3.5 py-2 text-sm text-paper disabled:opacity-60" onClick={()=>void connecter()} disabled={enCours}>{enCours?'Patientez…':o.reconnecter?'Reconnecter':'Connecter'}</button>
     : o.etat === 'envoye'
@@ -127,7 +135,8 @@ function LigneOutil({ o, ouvert, onOuvrir, onFait }: { o: OutilMarque; ouvert: b
           ? 'Dernier relevé le '+new Date(o.derniere_sync).toLocaleString('fr-FR',{dateStyle:'short',timeStyle:'short'})
           : 'Premier relevé en attente'}</p>}
       {!o.gere_agence && import.meta.env.MODE!=='maquette'&&(o.outil==='google'||(o.outil==='shopify'&&o.etat!=='relie'))&&
-        <ServicesMarque outil={o.outil} relie={o.etat==='relie'} lien={!!lienShopify}/>}
+        <ServicesMarque outil={o.outil} relie={o.etat==='relie'} lien={!!lienShopify}
+          reconnectable={reconnectable===true} setReconnectable={setReconnectable}/>}
       {!o.gere_agence && o.etat==='relie' && o.outil==='meta' && o.identifiant && import.meta.env.MODE!=='maquette' &&
         <div className="ml-12 mt-2 text-sm">
           <button type="button" className="rounded-pill border border-line bg-paper px-3.5 py-2 disabled:opacity-60"
@@ -141,7 +150,7 @@ function LigneOutil({ o, ouvert, onOuvrir, onFait }: { o: OutilMarque; ouvert: b
         {o.etat==='envoye' ? 'Identifiant envoyé à l’agence' : <button disabled={enCours} type="button" className="underline underline-offset-2" onClick={onOuvrir}>Ou transmettre un identifiant à l’agence</button>}
         {faute&&<p role="alert" className="text-red-ink">{faute}</p>}
       </div>}
-      {!o.gere_agence && ouvert && o.etat!=='relie' && (
+      {!o.gere_agence && !proteger && ouvert && o.etat!=='relie' && (
         <form onSubmit={envoyer} className="mt-3 flex flex-wrap items-center gap-2 pl-12">
           {def.champ ? (
             <label className="min-w-[220px] flex-1">
