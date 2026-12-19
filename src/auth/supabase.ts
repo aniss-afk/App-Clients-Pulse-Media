@@ -36,11 +36,12 @@ export const supabase = createClient(URL, CLE, {
  *
  * `signOut()` révoque le jeton auprès du serveur. Sur une session déjà
  * morte l'appel échoue, la session locale reste, et le bouton n'a l'air
- * de rien faire. On coupe donc localement d'abord.
+ * de rien faire. Si l'appel échoue, on retire la session locale.
  */
 export async function deconnecter(): Promise<void> {
   try {
-    await supabase.auth.signOut({ scope: 'local' });
+    const { error } = await supabase.auth.signOut({ scope: 'local' });
+    if (error) throw error;
   } catch {
     try {
       window.localStorage.removeItem('pulse-marque');
@@ -62,6 +63,8 @@ export interface Moi {
   clientId: string | null;
   /** Le nom de la marque, quand le compte est rattaché à une. */
   marque: string | null;
+  /** Une lecture réussie sans fiche est distincte d'un nom vide ou d'une panne. */
+  marqueInaccessible?: boolean;
 }
 
 /**
@@ -85,8 +88,10 @@ export async function moi(): Promise<Moi | null> {
 
   const clientId = data?.client_id ?? null;
   let marque: string | null = null;
+  let marqueInaccessible = false;
   if (clientId) {
-    const { data: c } = await supabase.from('clients').select('nom').eq('id', clientId).maybeSingle();
+    const { data: c, error: erreurMarque } = await supabase.from('clients').select('nom').eq('id', clientId).maybeSingle();
+    marqueInaccessible = !erreurMarque && !c;
     marque = c?.nom ?? null;
   }
 
@@ -97,6 +102,7 @@ export async function moi(): Promise<Moi | null> {
     role: data?.role ?? null,
     clientId,
     marque,
+    marqueInaccessible,
   };
 }
 

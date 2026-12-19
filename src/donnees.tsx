@@ -1,5 +1,6 @@
 import { selonOptionCreateurs } from './services/optionCreateurs';
 import { useModules } from './Modules';
+import { AccesIndisponible } from './auth/Porte';
 import {
   createContext,
   ReactNode,
@@ -153,6 +154,7 @@ export function DonneesProvider({ children }: { children: ReactNode }) {
     [etat, periode, recharger],
   );
 
+  if (erreur && !etat.marque) return <AccesIndisponible />;
   return <Ctx.Provider value={valeur}>
 
     {erreur && <p className="text-sm px-5 py-3 text-red-ink" role="alert">Données indisponibles : {erreur} <button type="button" className="underline underline-offset-4" onClick={() => void recharger().catch(() => undefined)}>Réessayer</button></p>}
@@ -162,7 +164,7 @@ export function DonneesProvider({ children }: { children: ReactNode }) {
         <button type="button" className="underline underline-offset-4" onClick={() => void recharger().catch(() => undefined)}>Réessayer</button>
       </p>
     )}
-    {(!erreur || etat.marque) && children}
+    {children}
   </Ctx.Provider>;
 }
 
