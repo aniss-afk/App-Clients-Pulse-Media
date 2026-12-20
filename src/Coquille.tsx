@@ -1,5 +1,6 @@
 import { useModules } from './Modules';
 import { visible } from './services/modules';
+import { dossiersActifs } from './services/rachats';
 import { usePortefeuille, Portefeuille, ChoixMarque } from './pages/Portefeuille';
 import { createContext, useContext, useEffect } from 'react';
 import { NavLink, Outlet, useLocation } from 'react-router-dom';
@@ -36,10 +37,11 @@ function Menu() {
   const aTrancher = profils.filter((p) => p.etape === 'chez_client' && p.choix === null).length;
   const nom = moi?.marque ?? 'Mon espace';
   const droits = useModules();
+  const avecDossiers = racine === '/portefeuille/boutique' && dossiersActifs(moi?.clientId, droits);
   const pages = etat.secondaire ? [
     { vers: racine + periode, nom: 'Vue d’ensemble', Icone: LayoutGrid, n: 0, fin: true },
     { vers: racine + '/performance' + periode, nom: 'Performances', Icone: BarChart3, n: 0 },
-    ...(droits.rachats && racine === '/portefeuille/boutique' && import.meta.env.VITE_TOC_API === 'https://vendeur.tradeorcash.fr'
+    ...(avecDossiers
       ? [{ vers: racine + '/dossiers' + periode, nom: 'Dossiers', Icone: FolderOpen, n: 0 }] : []),
   ] : [
     { vers: '/' + periode, nom: 'Vue d’ensemble', Icone: LayoutGrid, n: 0, fin: true },
@@ -49,6 +51,7 @@ function Menu() {
   ].filter(p => visible(droits, p.vers));
   const lien = ({ isActive }: { isActive: boolean }) =>
     cn('group flex flex-none items-center gap-3 whitespace-nowrap rounded-box px-3 py-2.5 font-medium',
+      avecDossiers && 'max-md:flex-col max-md:justify-center max-md:gap-1 max-md:px-0 max-md:text-xs',
       isActive ? 'bg-paper text-ink [&_svg]:text-red' : 'text-ink-muted hover:text-ink');
 
   return (
@@ -60,7 +63,8 @@ function Menu() {
         <span className="truncate">{nom}</span>
       </div>
       )}
-      <nav aria-label="Pages" className="flex w-full gap-1 overflow-x-auto md:min-h-0 md:flex-col md:overflow-y-auto">
+      <nav aria-label="Pages" className={cn('flex w-full gap-1 overflow-x-auto md:min-h-0 md:flex-col md:overflow-y-auto',
+        avecDossiers && 'max-md:grid max-md:grid-cols-[1.3fr_1.25fr_1fr_40px]')}>
         {pages.map((p) => (
           <NavLink key={p.vers} to={p.vers} end={p.fin} className={lien}>
             <p.Icone className="h-[18px] w-[18px] flex-none" strokeWidth={1.7} aria-hidden />
@@ -68,7 +72,7 @@ function Menu() {
             <Pastille n={p.n} />
           </NavLink>
         ))}
-        <NavLink to="/reglages" className={({isActive})=>cn(lien({isActive}), 'md:hidden')}><Settings2 className="h-4 w-4" aria-hidden/>Réglages</NavLink>
+        <NavLink to="/reglages" className={({isActive})=>cn(lien({isActive}), 'md:hidden')}><Settings2 className="h-4 w-4" aria-hidden/><span className={avecDossiers ? 'sr-only' : undefined}>Réglages</span></NavLink>
       </nav>
       <div className="mt-auto hidden items-center gap-1 border-t border-line-strong px-1 pt-3.5 md:flex">
         <NavLink to="/reglages" aria-label="Réglages" className={({ isActive }) => cn('flex min-w-0 flex-1 items-center gap-2.5 rounded-box px-1.5 py-1.5 text-sm', isActive && 'bg-paper')}>

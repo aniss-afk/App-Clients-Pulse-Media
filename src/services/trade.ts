@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useMoi } from '../auth/Porte';
 import { supabase } from '../auth/supabase';
 import { useModules } from '../Modules';
+import { dossiersActifs, urlEquipe } from './rachats';
 
 // Projections publiques de l’API dédiée Trade or Cash (src/commun/metier.ts).
 // Les valeurs monétaires de ce contrat sont en centimes. Le serveur
@@ -138,9 +139,6 @@ export type Operation =
   | { action: 'retour'; motif: string }
   | { action: 'virement'; reference: string };
 
-const origine = 'https://vendeur.tradeorcash.fr';
-const apiDispo = import.meta.env.VITE_TOC_API === origine;
-const parent = 'ef878789-580e-41b0-abfe-c7928b525ea3';
 const indisponible = 'Le service de traitement des dossiers est momentanément indisponible.';
 const interdit = 'Votre compte ne dispose pas des droits nécessaires pour consulter les dossiers.';
 class ErreurDossier extends Error {}
@@ -178,7 +176,6 @@ function equipe(valeur: unknown): Equipe {
 
 // Ne jamais rediriger le jeton vers une URL fournie par le client ou déduite d’un dossier.
 async function appel(user: string, signal: AbortSignal, commande?: { fiche: Fiche; operation: Operation }) {
-  if (!apiDispo) throw new ErreurDossier(indisponible);
   const {
     data: { session },
   } = await supabase.auth.getSession();
@@ -186,7 +183,7 @@ async function appel(user: string, signal: AbortSignal, commande?: { fiche: Fich
     throw new ErreurDossier('Reconnectez-vous à votre espace.');
   if (commande && !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(commande.fiche.uid))
     throw new ErreurDossier('Référence de dossier incorrecte.');
-  const r = await fetch(origine + '/api/equipe' + (commande ? '/' + commande.fiche.uid : ''), {
+  const r = await fetch(urlEquipe + (commande ? '/' + commande.fiche.uid : ''), {
     signal,
     method: commande ? 'POST' : 'GET',
     cache: 'no-store',
@@ -217,8 +214,8 @@ type Lecture = { identite: string; data: Equipe | null; erreur: string; chargeme
 export function useTrade() {
   const moi = useMoi();
   const droits = useModules();
-  const autorise = !!moi && moi.clientId === parent && droits.rachats && droits.multimarque;
-  const configure = autorise && apiDispo;
+  const autorise = !!moi && dossiersActifs(moi.clientId, droits);
+  const configure = autorise;
   const identite = configure ? moi.id : '';
   const [lecture, changer] = useState<Lecture | null>(null);
   const active = useRef<AbortController | null>(null);
@@ -262,7 +259,7 @@ export function useTrade() {
     const relire = () => {
       if (!document.hidden && !busy.current) void actualiser();
     };
-    const timer = window.setInterval(relire, 120000);
+    const timer = window.setInterval(relire, 30000);
     document.addEventListener('visibilitychange', relire);
     return () => {
       window.clearInterval(timer);

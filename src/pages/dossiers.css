@@ -459,7 +459,7 @@
     flex-basis: 33.33333%;
   }
   .df-tabs {
-    grid-template-columns: 1.36fr 1fr 1fr 1fr 1fr;
+    grid-template-columns: 1.36fr .86fr .86fr 1.12fr 1fr;
     gap: 1px;
   }
   .df-tabs button {
