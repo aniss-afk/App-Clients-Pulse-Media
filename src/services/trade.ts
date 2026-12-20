@@ -3,6 +3,8 @@ import { useMoi } from '../auth/Porte';
 import { supabase } from '../auth/supabase';
 import { useModules } from '../Modules';
 import { dossiersActifs, urlEquipe } from './rachats';
+import { volumeValide } from './tradeMesures';
+import { verifierOperation } from './traitementTrade';
 
 // Projections publiques de l’API dédiée Trade or Cash (src/commun/metier.ts).
 // Les valeurs monétaires de ce contrat sont en centimes. Le serveur
@@ -85,6 +87,9 @@ export function calcul(lignes: Ligne[]) {
 
 export type Fiche = Dossier & {
   uid: string;
+  externe?: boolean;
+  test?: boolean;
+  lie?: boolean;
   canal?: string;
   rev: number;
   premier: boolean;
@@ -100,9 +105,10 @@ export type Fiche = Dossier & {
     cp: string;
     ville: string;
     adresse: string;
-    ecart: string;
+    ecart: string | null;
     mode: string;
-    nombre: number;
+    nombre: number | null;
+    volume?: string | null;
   };
   contact: string;
   envoi: Record<string, string>;
@@ -131,7 +137,7 @@ export const noms: Record<Etape, string> = {
 };
 
 export type Operation =
-  | { action: 'etiquette' | 'renvoyer' | 'ecarts'; suivi: string }
+  | { action: 'etiquette' | 'suivi' | 'renvoyer' | 'ecarts'; suivi: string }
   | { action: 'fiche' | 'depot' | 'publier' | 'credit' }
   | { action: 'reception'; fiche: boolean }
   | { action: 'comptage'; lignes: Ligne[]; video: true }
@@ -157,11 +163,13 @@ function equipe(valeur: unknown): Equipe {
         typeof d.uid === 'string' &&
         typeof d.nom === 'string' &&
         typeof d.contact === 'string' &&
+        (d.test === undefined || typeof d.test === 'boolean') &&
+        (d.lie === undefined || typeof d.lie === 'boolean') &&
         Number.isInteger(d.rev) &&
         Object.prototype.hasOwnProperty.call(noms, d.etape) &&
         d.envoi &&
         d.details &&
-        Number.isSafeInteger(d.details.nombre) &&
+        volumeValide(d) &&
         Number.isFinite(Date.parse(d.cree)) &&
         Number.isFinite(Date.parse(d.modifie)) &&
         (!d.historique || Array.isArray(d.historique)) &&
@@ -183,7 +191,7 @@ async function appel(user: string, signal: AbortSignal, commande?: { fiche: Fich
     throw new ErreurDossier('Reconnectez-vous à votre espace.');
   if (commande && !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(commande.fiche.uid))
     throw new ErreurDossier('Référence de dossier incorrecte.');
-  const r = await fetch(urlEquipe + (commande ? '/' + commande.fiche.uid : ''), {
+  const r = await fetch(urlEquipe + (commande ? '/' + commande.fiche.uid : '?site=1'), {
     signal,
     method: commande ? 'POST' : 'GET',
     cache: 'no-store',
@@ -271,18 +279,18 @@ export function useTrade() {
   const courant = identite && lecture?.identite === identite ? lecture : null;
   const data = courant?.data ?? null;
   const appliquer = async (fiche: Fiche, operation: Operation) => {
+    const dossier = data?.dossiers.find((d) => d.uid === fiche.uid);
     if (
       !identite ||
-      !data ||
+      !dossier ||
       busy.current ||
       courant?.chargement ||
-      !data.dossiers.some((d) => d.uid === fiche.uid && d.rev === fiche.rev)
+      dossier.rev !== fiche.rev ||
+      dossier.test !== fiche.test
     )
       throw new ErreurDossier('Actualisez le dossier avant de poursuivre.');
-    if (['controle', 'virement', 'credit'].includes(operation.action) && data.role === 'operation')
-      throw new ErreurDossier('Cette étape nécessite un accès financier.');
-    if (operation.action === 'credit' && (!data.creditActif || fiche.credit))
-      throw new ErreurDossier('Crédit indisponible. Contrôlez le rapprochement dans Shopify.');
+    const refus = verifierOperation(dossier, operation);
+    if (refus) throw new ErreurDossier(refus);
     busy.current = true;
     const controleur = new AbortController();
     const delai = window.setTimeout(() => controleur.abort(), 45000);
@@ -293,7 +301,7 @@ export function useTrade() {
       throw e instanceof ErreurDossier
         ? e
         : new ErreurDossier(
-            'Résultat non confirmé. Consultez le journal et vérifiez le règlement éventuel avant toute nouvelle tentative.',
+            'Résultat non confirmé. Consultez le journal avant toute nouvelle tentative.',
           );
     } finally {
       window.clearTimeout(delai);

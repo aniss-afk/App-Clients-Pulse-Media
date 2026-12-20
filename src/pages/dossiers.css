@@ -35,6 +35,34 @@
 .df-main svg {
   flex-shrink: 0;
 }
+.df-tools,
+.df-mode {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+.df-mode {
+  background: var(--sunk);
+  gap: 2px;
+  border-radius: 40px;
+  padding: 3px;
+}
+.df-mode button {
+  border-radius: 40px;
+  font-size: 13px;
+  padding: 7px 14px;
+  color: var(--ink-2);
+}
+.df-mode button[aria-pressed='true'] {
+  background: var(--card);
+  color: var(--ink);
+  box-shadow: 0 1px 5px #12121812;
+}
+.df-test {
+  font-size: 13px;
+  color: var(--ink-2);
+}
 .df-grid {
   display: grid;
   grid-template-columns: minmax(282px, 0.49fr) minmax(0, 1fr);
@@ -245,7 +273,7 @@
   padding: 4px 0;
 }
 .df-track li {
-  flex: 1 0 70px;
+  flex: 1 0 74px;
   position: relative;
   text-align: center;
   display: flex;
@@ -446,12 +474,12 @@
     font-size: 16px;
   }
   .df-track li {
-    flex-basis: 14.28571%;
+    flex-basis: max(74px, 14.28571%);
   }
 }
 @container fiche (max-width:510px) {
   .df-track li {
-    flex-basis: 20%;
+    flex-basis: max(74px, 20%);
   }
 }
 @container fiche (max-width:365px) {

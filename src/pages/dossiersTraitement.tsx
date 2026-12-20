@@ -1,13 +1,14 @@
 import { useRef, useState } from 'react';
 import { Check, ChevronRight, Plus, Trash2 } from 'lucide-react';
-import { calcul, euros, type Equipe, type Fiche, type Ligne, type Operation } from '../services/trade';
+import { calcul, euros, noms, type Fiche, type Ligne, type Operation } from '../services/trade';
+import { contactPrealable, reponseVendeur, suiviManquant, verificationRequise } from '../services/traitementTrade';
+import { action, volumeDeclare } from '../services/tradeMesures';
 import { date, ecarts, expire, modes, statut } from './dossiersMetier';
 
 type Brouillon = { lignes: Ligne[]; motif: string; reference: string };
 export type Saisies = Map<string, Brouillon>;
 type Props = {
   d: Fiche;
-  equipe: Equipe;
   saisies: Saisies;
   bloque: boolean;
   executer: (operation: Operation, libelle: string) => Promise<void>;
@@ -23,7 +24,7 @@ function total(lignes: Ligne[]) {
   }
 }
 
-export function Traitement({ d, equipe, saisies, bloque, executer, ecrire }: Props) {
+export function Traitement({ d, saisies, bloque, executer, ecrire }: Props) {
   const cle = d.uid + '-' + d.rev;
   const [saisie, editer] = useState<Brouillon>(
     () =>
@@ -36,12 +37,14 @@ export function Traitement({ d, equipe, saisies, bloque, executer, ecrire }: Pro
   const { lignes, reference, motif } = saisie;
   const [confirmer, demander] = useState<{ operation: Operation; libelle: string } | null>(null);
   const [video, filmer] = useState(false);
-  const [pieces, verifier] = useState(false);
+  const [contacte, confirmerContact] = useState(false);
   const [revoir, modifier] = useState(false);
   const [revisionLignes, renumeroter] = useState(0);
   const validation = useRef<HTMLDivElement>(null);
   const e = d.etape;
-  const finance = equipe.role === 'responsable' || equipe.role === 'finance';
+  const appeler = contactPrealable(d);
+  const reponse = reponseVendeur(d);
+  const decision = action(d, 'decision');
   const montant = d.offre ? calcul(d.offre.lignes) : null;
   const proposition = total(lignes);
   const comptageValide =
@@ -72,10 +75,10 @@ export function Traitement({ d, equipe, saisies, bloque, executer, ecrire }: Pro
       </button>
     );
   }
-  const suivi = (type: 'etiquette' | 'renvoyer' | 'ecarts' | 'virement', texte: string) => (
+  const suivi = (type: 'etiquette' | 'suivi' | 'renvoyer' | 'ecarts', texte: string) => (
     <>
       <label>
-        {type === 'virement' ? 'Référence du virement déjà effectué' : 'Numéro de suivi'}
+        Numéro de suivi
         <input
           value={reference}
           autoComplete="off"
@@ -88,19 +91,19 @@ export function Traitement({ d, equipe, saisies, bloque, executer, ecrire }: Pro
       )}
       {bouton(
         texte + (reference.trim() ? ' · ' + reference.trim() : ''),
-        type === 'virement'
-          ? { action: 'virement', reference: reference.trim() }
-          : { action: type, suivi: reference.trim() },
-        valide(reference),
+        { action: type, suivi: reference.trim() },
+        valide(reference) && (!appeler || contacte),
       )}
     </>
   );
   return (
     <div className="df-pane">
-      <h3>{statut(d)}</h3>
+      <h3>{reponse ?? (e === 'compter' ? 'Expertise du lot' : statut(d))}</h3>
+      {reponse && <small>{decision && 'Réponse du ' + date(decision) + ' · '}{noms[e]}</small>}
       <div className="df-stats">
         <div>
-          Déclarées<b>{d.details.nombre}</b>
+          {d.externe ? 'Volume déclaré' : 'Déclarées'}
+          <b>{d.externe ? volumeDeclare(d) : d.details.nombre}</b>
         </div>
         {montant ? (
           <>
@@ -111,7 +114,7 @@ export function Traitement({ d, equipe, saisies, bloque, executer, ecrire }: Pro
               Retenues<b>{montant.reprises}</b>
             </div>
           </>
-        ) : (
+        ) : d.externe && !modes[d.details.mode] ? null : (
           <div>
             Préférence<b>{modes[d.details.mode] ?? '—'}</b>
           </div>
@@ -142,18 +145,21 @@ export function Traitement({ d, equipe, saisies, bloque, executer, ecrire }: Pro
           </div>
         </>
       )}
-      {d.choix && <p>Décision du vendeur · {modes[d.choix]}</p>}
       {d.motif && <p>Motif du retour · {d.motif}</p>}
-      {d.limite && <p>Échéance · {date(d.limite)}</p>}
+      {d.limite && !reponse && <p>Échéance · {date(d.limite)}</p>}
+      {d.lie === false && ['compter', 'publier'].includes(e) && (
+        <p role="status">{verificationRequise}</p>
+      )}
       {confirmer ? (
         <div className="df-confirm" tabIndex={-1} ref={validation} role="group" aria-label="Confirmation">
           <strong>{confirmer.libelle}</strong>
           <p>
             {d.nom} · {d.id}
           </p>
-          {confirmer.operation.action === 'credit' && (
-            <p>La confirmation crédite réellement le compte Shopify du vendeur.</p>
+          {confirmer.operation.action === 'publier' && (
+            <p>Le vendeur pourra accepter ou refuser cette offre dans son espace.</p>
           )}
+          {d.test && <small>Dossier de test · Aucun e-mail ni paiement réel.</small>}
           <div>
             <button disabled={bloque} onClick={() => demander(null)}>
               Annuler
@@ -176,7 +182,22 @@ export function Traitement({ d, equipe, saisies, bloque, executer, ecrire }: Pro
         </div>
       ) : (
         <>
-          {e === 'etiquette' && suivi('etiquette', 'Enregistrer l’étiquette')}
+          {e === 'etiquette' && (
+            <>
+              <p>Renseignez le suivi de l’étiquette déjà créée. Cette opération n’achète aucune étiquette.</p>
+              {appeler && (
+                <label className="df-check">
+                  <input type="checkbox" checked={contacte} onChange={(ev) => confirmerContact(ev.target.checked)} />
+                  Vendeur contacté avant l’envoi de l’étiquette
+                </label>
+              )}
+              {suivi('etiquette', 'Enregistrer l’étiquette')}
+            </>
+          )}
+          {suiviManquant(d) && suivi('suivi', 'Compléter le suivi')}
+          {['attente', 'transit'].includes(e) && d.envoi.aller && (
+            <p>Suivi du colis · {d.envoi.aller}</p>
+          )}
           {e === 'attente' && (
             <>
               <p>
@@ -186,7 +207,7 @@ export function Traitement({ d, equipe, saisies, bloque, executer, ecrire }: Pro
                     ? 'Le vendeur a confirmé la réception de son étiquette.'
                     : 'Dépôt non confirmé.'}
               </p>
-              {bouton('Confirmer le dépôt vérifié', { action: 'depot' })}
+              {bouton('Confirmer le dépôt vérifié', { action: 'depot' }, !suiviManquant(d))}
             </>
           )}
           {['attente', 'transit'].includes(e) && (
@@ -206,7 +227,7 @@ export function Traitement({ d, equipe, saisies, bloque, executer, ecrire }: Pro
                   {bouton(
                     'Publier l’offre pour 7 jours · ' + euros(montant.cash) + ' ou ' + euros(montant.trade),
                     { action: 'publier' },
-                    !montant.devis,
+                    !montant.devis && d.lie !== false,
                   )}
                   <button className="df-text" onClick={() => modifier(true)}>
                     Modifier le comptage <ChevronRight size={16} />
@@ -333,32 +354,9 @@ export function Traitement({ d, equipe, saisies, bloque, executer, ecrire }: Pro
               )}
             </>
           )}
-          {e === 'controle' && finance && (
-            <>
-              <label className="df-check">
-                <input type="checkbox" checked={pieces} onChange={(ev) => verifier(ev.target.checked)} />
-                Identité, registre et pièces nécessaires vérifiés dans le circuit sécurisé
-              </label>
-              {bouton('Valider le contrôle', { action: 'controle', verifie: true }, pieces)}
-            </>
+          {['controle', 'regler'].includes(e) && (
+            <p>Les contrôles et les règlements sont gérés hors de cet espace.</p>
           )}
-          {['controle', 'regler'].includes(e) && !finance && <p>Validation financière requise.</p>}
-          {e === 'regler' &&
-            finance &&
-            montant &&
-            d.choix === 'cash' &&
-            suivi('virement', 'Enregistrer le virement effectué de ' + euros(montant.cash))}
-          {e === 'regler' &&
-            finance &&
-            montant &&
-            d.choix === 'trade' &&
-            (d.credit ? (
-              <p>Crédit en cours de rapprochement. Vérifiez Shopify avant de poursuivre.</p>
-            ) : equipe.creditActif ? (
-              bouton('Créditer ' + euros(montant.trade) + ' sur Shopify', { action: 'credit' })
-            ) : (
-              <p>Le crédit Shopify est désactivé.</p>
-            ))}
           {e === 'retour' && suivi('renvoyer', 'Confirmer le renvoi')}
           {ecarts(d) && suivi('ecarts', 'Confirmer le renvoi des écarts')}
           {['fiche', 'compter', 'publier', 'controle'].includes(e) && (
@@ -381,7 +379,7 @@ export function Traitement({ d, equipe, saisies, bloque, executer, ecrire }: Pro
               </div>
             </details>
           )}
-          {['offre', 'fiche', 'attente'].includes(e) && !expire(d) && (
+          {!d.test && !!d.contact && ['etiquette', 'offre', 'fiche', 'attente'].includes(e) && !expire(d) && (
             <button className="df-text" onClick={ecrire}>
               Écrire au vendeur <ChevronRight size={15} />
             </button>

@@ -1,4 +1,6 @@
 import { noms, type Fiche, type Etape } from '../services/trade';
+import { etapesExternes, statutExterne } from '../services/tradeMesures';
+import { reponseVendeur, suiviManquant } from '../services/traitementTrade';
 
 const fr = new Intl.DateTimeFormat('fr-FR', {
   timeZone: 'Europe/Paris',
@@ -12,6 +14,7 @@ export const date = (v?: string | number) =>
   v != null && Number.isFinite(+new Date(v)) ? fr.format(new Date(v)) : '—';
 export const jour = (v?: string) => (v && Number.isFinite(Date.parse(v)) ? iso.format(new Date(v)) : '');
 export const ecarts = (d: Fiche) =>
+  !d.externe &&
   d.etape === 'regle' &&
   d.details.ecart === 'renvoi' &&
   !d.envoi.ecarts &&
@@ -26,22 +29,36 @@ export function attente(d: Fiche) {
 }
 export const traiter = (d: Fiche) =>
   ecarts(d) ||
+  suiviManquant(d) ||
   !!(d.etape === 'attente' && d.depotDeclare) ||
-  ['etiquette', 'compter', 'publier', 'controle', 'regler', 'retour'].includes(d.etape);
+  ['etiquette', 'compter', 'publier', 'retour'].includes(d.etape);
 export const relancer = (d: Fiche) =>
+  !d.test && !!d.contact &&
   !expire(d) &&
-  ((d.etape === 'attente' && !d.depotDeclare && heures(d) >= 48) ||
+  ((d.etape === 'attente' && !d.depotDeclare && !suiviManquant(d) && heures(d) >= 48) ||
     (['offre', 'fiche'].includes(d.etape) && heures(d) >= 24));
 export function statut(d: Fiche) {
-  if (ecarts(d)) return 'Écarts à renvoyer';
   if (d.etape === 'attente' && d.depotDeclare) return 'Dépôt à vérifier';
+  if (d.etape === 'attente' && d.etiquetteRecue) return 'Étiquette reçue';
+  if (d.etape === 'controle' || d.etape === 'retour') {
+    const reponse = reponseVendeur(d);
+    if (reponse) return reponse;
+  }
+  if (d.etape === 'publier' && d.lie === false) return 'Adresse à vérifier';
+  const externe = statutExterne(d);
+  if (externe) return externe;
+  if (ecarts(d)) return 'Écarts à renvoyer';
   if (d.etape === 'offre' && expire(d)) return 'Offre expirée';
   if (d.etape === 'fiche' && expire(d)) return 'Délai dépassé';
   if (d.etape === 'regler' && d.credit) return 'Crédit à vérifier';
   return noms[d.etape];
 }
 export const priorite = (d: Fiche) =>
-  relancer(d)
+  suiviManquant(d) ? 'Suivi à compléter'
+  : d.etape === 'compter' ? 'Expertise à réaliser'
+  : d.etape === 'etiquette' ? 'Étiquette à enregistrer'
+  : d.etape === 'retour' ? 'Retour à préparer'
+  : relancer(d)
     ? d.etape === 'offre'
       ? 'Relancer l’offre'
       : d.etape === 'fiche'
@@ -51,6 +68,7 @@ export const priorite = (d: Fiche) =>
 export const evenements: Record<string, string> = {
   demande: 'Demande reçue',
   etiquette: 'Étiquette enregistrée',
+  suivi: 'Numéro de suivi complété',
   etiquette_recue: 'Étiquette reçue par le vendeur',
   depot_declare: 'Dépôt déclaré par le vendeur',
   depot: 'Dépôt confirmé',
@@ -95,6 +113,10 @@ export const priorites: Record<string, string> = {
   clos: 'Terminés',
   ecarts: 'Écarts à renvoyer',
   offres: 'Offres en attente',
+  acceptees: 'Offres acceptées',
+  refusees: 'Offres refusées',
+  sansSuivi: 'Suivi à compléter',
+  nonLies: 'Adresse à vérifier',
 };
 export function dansFiltre(d: Fiche, filtre: string) {
   switch (filtre) {
@@ -112,6 +134,14 @@ export function dansFiltre(d: Fiche, filtre: string) {
       return relancer(d);
     case 'offres':
       return d.etape === 'offre';
+    case 'acceptees':
+      return d.choix === 'cash' || d.choix === 'trade';
+    case 'refusees':
+      return d.choix === 'refus';
+    case 'sansSuivi':
+      return suiviManquant(d);
+    case 'nonLies':
+      return d.lie === false;
     case 'recents':
     case 'tout':
       return true;
@@ -119,7 +149,18 @@ export function dansFiltre(d: Fiche, filtre: string) {
       return filtre.split(',').includes(d.etape);
   }
 }
-export function libelleFiltre(f: string) {
+export function libelleGroupe(f: string, dossiers: Fiche[]) {
+  if (f === 'compter' && dossiers.some((d) => d.externe && d.etape === f))
+    return dossiers.some((d) => !d.externe && d.etape === f) ? 'Réception / expertise' : etapesExternes.compter;
+  if (f !== 'etiquette' && f !== 'attente') return null;
+  const groupe = dossiers.filter((d) => d.etape === f);
+  if (!groupe.some((d) => d.externe)) return null;
+  if (groupe.every((d) => d.externe)) return etapesExternes[f];
+  return f === 'etiquette' ? 'Demandes reçues' : 'Étiquettes créées';
+}
+export function libelleFiltre(f: string, dossiers?: Fiche[]) {
+  const groupe = dossiers && libelleGroupe(f, dossiers);
+  if (groupe) return groupe;
   if (Object.prototype.hasOwnProperty.call(priorites, f)) return priorites[f];
   const cles = f.split(',');
   return cles.every((k) => Object.prototype.hasOwnProperty.call(noms, k))

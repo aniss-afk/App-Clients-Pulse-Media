@@ -6,6 +6,7 @@ import {
   Table2,
   Info,
   Ticket,
+  ClipboardCheck,
   ChevronRight,
   ChevronLeft,
   Truck,
@@ -35,7 +36,9 @@ import {
   bilanLots,
   campagnes,
   dansPlage,
+  dossiersDuMode,
   estRecu,
+  etapesExternes,
   etatExpedition,
   heureLocale,
   jourLocal,
@@ -45,11 +48,13 @@ import {
   plageTrade,
   reglement,
   valeurCanal,
+  volumeDeclare,
+  volumesExternes,
   type Indicateur,
   type PlageTrade,
   type Publicite,
 } from '../services/tradeMesures';
-import { actif, dansFiltre, initiales, statut, ecarts } from './dossiersMetier';
+import { actif, dansFiltre, initiales, libelleGroupe, statut, ecarts } from './dossiersMetier';
 import { ComparaisonCanaux, Repartition } from './ComparaisonCanaux';
 import './trade.css';
 
@@ -123,7 +128,8 @@ export function Trade({ groupe, relire }: { groupe: Groupe; relire?: () => void 
   const detail = pathname.endsWith('/performance');
   const p = plageTrade(params, groupe.date, detail);
   const { data, chargement, erreur, actualiser, configure } = useTrade();
-  const dossiers = configure && !erreur ? data?.dossiers : undefined;
+  // Tests isolés avant tout calcul, y compris les aperçus et les liens vers les dossiers.
+  const dossiers = configure && !erreur && data ? dossiersDuMode(data.dossiers) : undefined;
   const demandes = dossiers?.filter((d) => dansPlage(p, d.cree)) ?? [];
   const publicite = campagnes(groupe, p);
   const { joursPub, joursArrivees, joursSessions, arrivees, depense, sessions } = publicite;
@@ -264,20 +270,27 @@ const etapes = [
   ['Dépôt attendu', 'Dépôt', 'attente', Clock],
   ['En transit', 'Transit', 'transit', Truck],
   ['Expertise', 'Expertise', 'fiche,compter,publier', ScanLine],
-  ['Offre envoyée', 'Offre', 'offre', Send],
+  ['Offre publiée', 'Offre', 'offre', Send],
   ['Justificatifs', 'Pièces', 'controle', FileCheck2],
   ['Règlement', 'Paiement', 'regler', Wallet],
   ['Retour', 'Retour', 'retour', Undo2],
+] as const;
+const etapesMake = [
+  [etapesExternes.etiquette, 'Demande', 'etiquette', ClipboardCheck],
+  [etapesExternes.attente, 'Étiquette', 'attente', Ticket],
+  [etapesExternes.transit, 'Transit', 'transit', Truck],
+  ...etapes.slice(3),
 ] as const;
 function Parcours({ f }: { f: Fiche }) {
   const ref = useRef<HTMLOListElement>(null);
   const retour = f.etape === 'retour' || ecarts(f);
   const sequence = [
-    ['Étiquette', Ticket, !!f.envoi.aller],
+    ...(f.externe ? [['Demande', ClipboardCheck, true] as const] : []),
+    ['Étiquette', Ticket, !!(f.envoi.aller || action(f, 'etiquette') || (f.externe && f.etape !== 'etiquette'))],
     ['Colis envoyé', Truck, !!(action(f, 'depot') || estRecu(f))],
     ['Colis reçu', PackageCheck, !!estRecu(f)],
     ['Expertise', ScanLine, !!f.offre],
-    ['Offre envoyée', Send, !!action(f, 'publier')],
+    ['Offre publiée', Send, !!action(f, 'publier')],
     ['Accord', Handshake, aAccepte(f)],
     ['Pièces validées', FileCheck2, !!action(f, 'controle')],
     ['Règlement', Wallet, f.etape === 'regle'],
@@ -323,6 +336,7 @@ function EnCours({ liste, plage }: { liste: Fiche[]; plage: PlageTrade }) {
   const d = liste.find((x) => x.uid === id) ?? liste[0];
   const idx = liste.indexOf(d);
   if (!d) return null;
+  const uniquementMake = liste.every((x) => x.externe);
   return (
     <Bloc
       titre={liste.length + ' dossier' + (liste.length !== 1 ? 's' : '') + ' en cours'}
@@ -340,15 +354,16 @@ function EnCours({ liste, plage }: { liste: Fiche[]; plage: PlageTrade }) {
     >
       {!individuel ? (
         <div className="px-counts">
-          {etapes.map(([nom, court, filtre, I]) => {
+          {(uniquementMake ? etapesMake : etapes).map(([nom, court, filtre, I]) => {
             const n = liste.filter((f) => dansFiltre(f, filtre)).length;
+            const libelle = libelleGroupe(filtre, liste);
             const params = filtrePeriode(plage);
             params.set('filtre', filtre);
             return (
-              <Link key={nom} to={base + '/dossiers?' + params} aria-label={nom + ' · ' + n}>
+              <Link key={nom} to={base + '/dossiers?' + params} aria-label={(libelle ?? nom) + ' · ' + n}>
                 <I strokeWidth={1.6} size={21} />
                 <strong>{n}</strong>
-                <span>{nom}</span>
+                <span>{libelle ?? nom}</span>
                 <span className="px-abrev">{court}</span>
               </Link>
             );
@@ -376,7 +391,7 @@ function EnCours({ liste, plage }: { liste: Fiche[]; plage: PlageTrade }) {
               </label>
               <small>
                 {d.id} · {dateCourte(jourLocal(d.cree))} à {heureLocale(d.cree)} · {statut(d)} ·{' '}
-                {nombre(d.details.nombre)} cartes déclarées
+                {volumeDeclare(d)}{!d.externe && ' déclarées'}
               </small>
             </div>
             <div className="px-nav">
@@ -416,7 +431,7 @@ function Apercu({ data, date, colis = false }: { data: Fiche[]; date: string; co
         ? etatExpedition(d)
         : {
             date: d.cree,
-            etat: nombre(d.details.nombre) + ' cartes',
+            etat: volumeDeclare(d),
             suivi: d.canal ? nomCanal(d.canal) : d.id,
           };
       return e ? [{ ...e, d }] : [];
@@ -473,6 +488,7 @@ function Apercu({ data, date, colis = false }: { data: Fiche[]; date: string; co
               <div>
                 <b>{x.d.nom}</b>
                 <small>{x.suivi || x.d.id}</small>
+                {!colis && x.d.externe && <small>{statut(x.d)}</small>}
               </div>
             </div>
             <span>{x.etat}</span>
@@ -557,12 +573,12 @@ function Ensemble({
         <Apercu data={demandes} date={date} />
         <Apercu data={dossiers} date={date} colis />
         {offres.length > 0 && (
-          <Bloc titre="Offres envoyées" className="px-offres">
+          <Bloc titre="Offres publiées" className="px-offres">
             <div className="px-donut-wrap">
               <div className="px-donut" style={{ background: 'conic-gradient(' + carte() + ')' }}>
                 <div>
                   <b>{offres.length}</b>
-                  <small>envoyées</small>
+                  <small>publiées</small>
                 </div>
               </div>
               <div>
@@ -675,6 +691,7 @@ function Evolution({ pub, demandes }: { pub: Publicite; demandes: Fiche[] }) {
   );
 }
 function Etapes({ demandes }: { demandes: Fiche[] }) {
+  const volumes = volumesExternes(demandes);
   const lignes: [string, number][] = [
     ['Leads', demandes.length],
     ['Colis envoyés', demandes.filter((d) => action(d, 'depot') || estRecu(d)).length],
@@ -707,6 +724,19 @@ function Etapes({ demandes }: { demandes: Fiche[] }) {
         {nombre(demandes.filter(actif).length)} en cours ·{' '}
         {nombre(demandes.filter((f) => f.choix === 'refus').length)} refus
       </small>
+      {volumes.size > 0 && (
+        <details>
+          <summary className="cursor-pointer text-sm">Volumes déclarés via Make</summary>
+          <dl className="mt-2 text-sm">
+            {[...volumes].map(([lot, n]) => (
+              <div key={lot} className="flex flex-wrap justify-between gap-2">
+                <dt>{lot}</dt>
+                <dd>{nombre(n)} dossier{n > 1 ? 's' : ''}</dd>
+              </div>
+            ))}
+          </dl>
+        </details>
+      )}
     </Bloc>
   );
 }
