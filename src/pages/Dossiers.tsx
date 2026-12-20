@@ -22,7 +22,8 @@ import {
   UserSquare,
   Wallet,
 } from 'lucide-react';
-import { nomCanal } from '../services/tradeMesures';
+import { dossiersDuMode, etapesExternes, nomCanal, volumeDeclare } from '../services/tradeMesures';
+import { reponseVendeur, suiviManquant } from '../services/traitementTrade';
 import { Titre } from '../ui/qg';
 import { noms, useTrade, type Equipe, type Fiche, type Operation, type Etape } from '../services/trade';
 import {
@@ -54,6 +55,8 @@ const onglets = [
   ['journal', 'Journal', History],
 ] as const;
 type Onglet = (typeof onglets)[number][0];
+const sansMail = onglets.filter(([cle]) => cle !== 'mail');
+const ongletsPour = (d: Fiche) => d.test || !d.contact ? sansMail : onglets;
 const parcours = [
   ['Étiquette', Ticket, ['etiquette']],
   ['Dépôt', Boxes, ['attente']],
@@ -64,20 +67,27 @@ const parcours = [
   ['Contrôle', FileCheck2, ['controle']],
   ['Règlement', Wallet, ['regler', 'regle']],
 ] as const;
+const parcoursExterne = [
+  ['Demande', ClipboardCheck, ['etiquette']],
+  ['Étiquette', Ticket, ['attente']],
+  ...parcours.slice(2),
+] as const;
 const taille = 12;
 const sourceDe = (d: Fiche) => (d.canal?.trim() ? nomCanal(d.canal) : 'Non identifié');
 function Suivi({ d }: { d: Fiche }) {
   const ref = useRef<HTMLOListElement>(null);
   const retour = d.etape === 'retour' || d.etape === 'renvoye';
+  const sequence = d.externe ? parcoursExterne : parcours;
   const etapes = retour
     ? [
-        ...parcours.filter(([, , codes]) =>
+        ...sequence.filter(([titre, , codes]) =>
+          (titre === 'Réception' && d.recu) ||
           d.historique?.some((h) => (codes as readonly string[]).includes(h.etat)),
         ),
         ['Retour', Truck, ['retour']] as const,
         ['Expédié', PackageCheck, ['renvoye']] as const,
       ]
-    : parcours;
+    : sequence;
   const index = etapes.findIndex(([, , codes]) => (codes as readonly string[]).includes(d.etape));
   useEffect(() => {
     const el = ref.current;
@@ -141,7 +151,8 @@ export function Dossiers() {
 
 function Tableau({ equipe, trade }: { equipe: Equipe; trade: ReturnType<typeof useTrade> }) {
   const [p] = useSearchParams();
-  const ds = equipe.dossiers;
+  const [tests, modeTests] = useState(p.get('tests') === '1');
+  const ds = dossiersDuMode(equipe.dossiers, tests);
   const id = p.get('id');
   const parId = ds.find((x) => x.uid === id || x.id === id);
   const initial = (p.get('filtre') || '').slice(0, 200);
@@ -183,7 +194,7 @@ function Tableau({ equipe, trade }: { equipe: Equipe; trade: ReturnType<typeof u
     }
     return (
       !terme ||
-      normaliser([x.id, x.nom, x.contact, statut(x), ...Object.values(x.envoi)].join(' ')).includes(terme)
+      normaliser([x.id, x.nom, x.contact, statut(x), x.externe ? x.lot : '', ...Object.values(x.envoi)].join(' ')).includes(terme)
     );
   });
   if (file) lignes.sort((a, b) => Date.parse(depuis(a)) - Date.parse(depuis(b)));
@@ -192,6 +203,7 @@ function Tableau({ equipe, trade }: { equipe: Equipe; trade: ReturnType<typeof u
     i = Math.min(page, pages - 1);
   const liste = lignes.slice(i * taille, (i + 1) * taille);
   const d = ds.find((x) => x.uid === selection) ?? liste[0];
+  const ongletCourant = d && (d.test || !d.contact) && tab === 'mail' ? 'action' : tab;
   const index = lignes.findIndex((x) => x.uid === d?.uid);
   const suivante = lignes[index + 1] ?? (lignes.length > 1 ? lignes[0] : null);
   const bloque = attenteEnvoi || trade.chargement;
@@ -201,7 +213,10 @@ function Tableau({ equipe, trade }: { equipe: Equipe; trade: ReturnType<typeof u
       : [];
   const retour = new URLSearchParams();
   for (const k of ['periode', 'vue']) if (p.has(k)) retour.set(k, p.get(k)!);
-  const groupes = [...Object.keys(priorites), ...Object.keys(noms)];
+  const uniquementMake = ds.length > 0 && ds.every((x) => x.externe);
+  const groupes = [...Object.keys(priorites), ...Object.keys(noms)].filter(
+    (k) => !(tests && k === 'relance') && !(uniquementMake && k === 'ecarts') && k !== 'offre',
+  );
   if (!groupes.includes(filtre)) groupes.push(filtre);
   useEffect(() => {
     if (index < 0 || !selection) return;
@@ -261,7 +276,7 @@ function Tableau({ equipe, trade }: { equipe: Equipe; trade: ReturnType<typeof u
       await trade.appliquer(d, op);
       saisies.current.delete(d.uid + '-' + d.rev);
       courriels.current.delete(d.uid + '-' + d.rev);
-      notifier('Enregistré · ' + libelle);
+      notifier((d.test ? 'Test · ' : '') + (evenements[op.action] || libelle));
     } catch (e) {
       signaler(e instanceof Error ? e.message : 'Action non confirmée. Vérifiez le dossier.');
     } finally {
@@ -274,12 +289,35 @@ function Tableau({ equipe, trade }: { equipe: Equipe; trade: ReturnType<typeof u
       <Titre
         titre="Dossiers"
         action={
-          <button className="df-text" disabled={bloque} onClick={trade.actualiser}>
-            <RefreshCw size={15} />
-            {trade.chargement ? 'Actualisation…' : 'Actualiser'}
-          </button>
+          <div className="df-tools">
+            {(tests || equipe.dossiers.some((x) => x.test)) && (
+              <div role="group" aria-label="Type de dossier" className="df-mode">
+                {[false, true].map((valeur) => (
+                  <button
+                    key={String(valeur)}
+                    disabled={attenteEnvoi}
+                    aria-pressed={tests === valeur}
+                    onClick={() => {
+                      if (tests === valeur || verrou.current) return;
+                      modeTests(valeur);
+                      prioriser(valeur ? 'tout' : 'actifs');
+                    }}
+                  >
+                    {valeur ? 'Tests' : 'Réels'}
+                  </button>
+                ))}
+              </div>
+            )}
+            <button className="df-text" disabled={bloque} onClick={trade.actualiser}>
+              <RefreshCw size={15} />
+              {trade.chargement ? 'Actualisation…' : 'Actualiser'}
+            </button>
+          </div>
         }
       />
+      {tests && (
+        <p className="df-test">Dossiers de test · Exclus des indicateurs. Aucun e-mail ni paiement réel.</p>
+      )}
       {p.get('origine') === 'perf' && (
         <Link className="df-text" to={'/portefeuille/boutique/performance?' + retour.toString()}>
           <ArrowLeft size={15} />
@@ -287,7 +325,7 @@ function Tableau({ equipe, trade }: { equipe: Equipe; trade: ReturnType<typeof u
         </Link>
       )}
       {!ds.length ? (
-        <p>Aucun dossier vendeur pour le moment.</p>
+        <p>{tests ? 'Aucun dossier de test.' : 'Aucun dossier vendeur pour le moment.'}</p>
       ) : (
         <div ref={panneau} className={'df-grid' + (mobile && d ? ' df-open' : '')}>
           <section className="df-index">
@@ -298,7 +336,7 @@ function Tableau({ equipe, trade }: { equipe: Equipe; trade: ReturnType<typeof u
                     ['actions', 'À traiter', traiter],
                     ['relance', 'À relancer', relancer],
                   ] as const
-                ).map(([v, n, test]) => (
+                ).map(([v, n, test]) => tests && v === 'relance' ? null : (
                   <button
                     key={v}
                     aria-pressed={filtre === v}
@@ -335,7 +373,9 @@ function Tableau({ equipe, trade }: { equipe: Equipe; trade: ReturnType<typeof u
                   >
                     {groupes.map((k) => (
                       <option key={k} value={k}>
-                        {libelleFiltre(k)}
+                        {uniquementMake && k in etapesExternes
+                          ? etapesExternes[k as keyof typeof etapesExternes]
+                          : libelleFiltre(k, ds)}
                       </option>
                     ))}
                   </select>
@@ -383,6 +423,7 @@ function Tableau({ equipe, trade }: { equipe: Equipe; trade: ReturnType<typeof u
                     <span>
                       <b>{x.nom}</b>
                       <small>{file ? priorite(x) : statut(x)}</small>
+                      {x.externe && <small>{volumeDeclare(x)}</small>}
                       <small>{x.id}</small>
                     </span>
                     {file ? (
@@ -392,14 +433,14 @@ function Tableau({ equipe, trade }: { equipe: Equipe; trade: ReturnType<typeof u
                     )}
                   </button>
                   <div className="df-quick">
-                    {onglets.map(([cle, titre, I]) => (
+                    {ongletsPour(x).map(([cle, titre, I]) => (
                       <button
                         type="button"
                         disabled={attenteEnvoi}
                         key={cle}
                         title={titre}
                         aria-label={titre + ' · ' + x.id}
-                        aria-pressed={x.uid === d?.uid && tab === cle}
+                        aria-pressed={x.uid === d?.uid && ongletCourant === cle}
                         onClick={() => ouvrir(x, cle)}
                       >
                         <I size={16} />
@@ -457,15 +498,15 @@ function Tableau({ equipe, trade }: { equipe: Equipe; trade: ReturnType<typeof u
                 <div>
                   <b>{d.nom}</b>
                   <small>
-                    {d.id} · {date(d.cree)}
+                    {d.id} · {date(d.cree)}{d.externe && ' · Formulaire du site'}{d.test && ' · Test'}
                   </small>
                 </div>
               </div>
               <Suivi d={d} />
-              <div className="df-tabs">
-                {onglets.map(([k, t, I]) => (
+              <div className="df-tabs" style={d.test || !d.contact ? { gridTemplateColumns: 'repeat(4, minmax(0, 1fr))' } : undefined}>
+                {ongletsPour(d).map(([k, t, I]) => (
                   <button
-                    aria-pressed={k === tab}
+                    aria-pressed={k === ongletCourant}
                     disabled={attenteEnvoi}
                     key={k}
                     onClick={() => ouvrir(d, k)}
@@ -477,11 +518,10 @@ function Tableau({ equipe, trade }: { equipe: Equipe; trade: ReturnType<typeof u
               </div>
               {message && <small role="status">{message}</small>}
               {erreur && <p role="alert">{erreur}</p>}
-              {tab === 'action' ? (
+              {ongletCourant === 'action' ? (
                 <Traitement
                   key={d.rev}
                   d={d}
-                  equipe={equipe}
                   saisies={saisies.current}
                   bloque={bloque}
                   executer={executer}
@@ -489,9 +529,9 @@ function Tableau({ equipe, trade }: { equipe: Equipe; trade: ReturnType<typeof u
                 />
               ) : (
                 <Details
-                  key={d.rev + '-' + tab}
+                  key={d.rev + '-' + ongletCourant}
                   d={d}
-                  tab={tab}
+                  tab={ongletCourant}
                   messages={courriels.current}
                   aller={(t) => ouvrir(d, t)}
                 />
@@ -567,22 +607,26 @@ function Details({
     return (
       <div className="df-pane">
         <h3>Coordonnées</h3>
-        <Copier texte={d.contact} />
-        <p>
-          {d.details.adresse}
-          <br />
-          {d.details.cp} {d.details.ville}
-        </p>
+        {d.contact && <Copier texte={d.contact} />}
+        {(d.details.adresse || d.details.cp || d.details.ville) && (
+          <p>
+            {d.details.adresse}
+            {d.details.adresse && (d.details.cp || d.details.ville) && <br />}
+            {d.details.cp} {d.details.ville}
+          </p>
+        )}
         <small>
           {d.premier ? 'Première demande' : 'Demandes précédentes'}
           {d.canal ? ' · ' + d.canal : ''}
         </small>
-        <button className="df-text" onClick={() => aller('mail')}>
-          Écrire au vendeur <ArrowUpRight size={15} />
-        </button>
+        {!d.test && !!d.contact && (
+          <button className="df-text" onClick={() => aller('mail')}>
+            Écrire au vendeur <ArrowUpRight size={15} />
+          </button>
+        )}
       </div>
     );
-  if (tab === 'mail')
+  if (tab === 'mail' && !d.test && d.contact)
     return (
       <div className="df-pane">
         <h3>Écrire au vendeur</h3>
@@ -634,7 +678,7 @@ function Details({
         {d.depotDeclare && <p>Dépôt déclaré par le vendeur · {date(d.depotDeclare)}</p>}
         {d.recu && <p>Colis reçu · {date(d.recu)}</p>}
         <button className="df-text" onClick={() => aller('action')}>
-          Voir le traitement <ChevronRight size={15} />
+          {suiviManquant(d) ? 'Compléter le suivi' : 'Voir le traitement'} <ChevronRight size={15} />
         </button>
       </div>
     );
@@ -645,7 +689,13 @@ function Details({
         <ol className="df-lines">
           {[...d.historique].reverse().map((h, i) => (
             <li key={i}>
-              <span>{evenements[h.action] || noms[h.etat as Etape] || 'Mise à jour'}</span>
+              <span>
+                {h.action === 'decision' && d.choix
+                  ? reponseVendeur(d)
+                  : d.externe && h.action === 'etiquette'
+                  ? etapesExternes.attente
+                  : evenements[h.action] || noms[h.etat as Etape] || 'Mise à jour'}
+              </span>
               <small>{date(h.date)}</small>
             </li>
           ))}

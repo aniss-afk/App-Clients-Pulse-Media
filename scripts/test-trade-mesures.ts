@@ -5,12 +5,20 @@ import {
   plageTrade,
   mesuresCanaux,
   dansPlage,
+  dossiersDuMode,
   bilanLots,
   etatExpedition,
+  statutExterne,
+  volumeDeclare,
+  volumesExternes,
+  volumeValide,
 } from '../src/services/tradeMesures';
 import type { Groupe, Jour } from '../src/services/portefeuille';
 import type { Fiche } from '../src/services/trade';
 import { accesRachats, urlEquipe } from '../src/services/rachats';
+import {
+  contactPrealable, reponseVendeur, suiviManquant, verifierOperation, verificationRequise,
+} from '../src/services/traitementTrade';
 
 test('Dossiers exige le bon titulaire, les deux options et le service Pulse de production', () => {
   const titulaire = 'ef878789-580e-41b0-abfe-c7928b525ea3';
@@ -131,4 +139,92 @@ test('Un dépôt déclaré reste distinct d’un envoi confirmé', () => {
   assert.equal(etatExpedition(f)?.etat, 'Dépôt déclaré');
   f.historique = [{ action: 'depot', date: reference, etat: 'transit' }];
   assert.equal(etatExpedition(f)?.etat, 'En transit');
+});
+
+const externe: Fiche = {
+  id: 'TEST', uid: '1', rev: 1, nom: 'Test', contact: 'test@example.invalid',
+  externe: true, etape: 'etiquette', premier: true, lot: '20 à 100 cartes',
+  cree: reference, modifie: reference, envoi: {},
+  details: { nom: 'Test', cp: '', ville: '', adresse: '', mode: 'indecis', ecart: null, nombre: null, volume: '20-100' },
+};
+
+test('Les fourchettes Make comptent des dossiers, sans conversion en quantité de cartes', () => {
+  const grand = { ...externe, lot: 'Plus de 500 cartes', details: { ...externe.details, volume: '500+' } };
+  const natif = { ...externe, externe: false, lot: '800 cartes', details: { ...externe.details, nombre: 800 } };
+  assert.equal(volumeValide(externe), true);
+  assert.equal(volumeValide(natif), true);
+  assert.equal(volumeValide({ ...externe, externe: false }), false);
+  assert.equal(volumeValide({ ...externe, lot: '' }), false);
+  assert.equal(volumeDeclare(externe), '20 à 100 cartes');
+  assert.equal(volumeDeclare(grand), 'Plus de 500 cartes');
+  assert.equal(volumeDeclare(natif), '800 cartes');
+  assert.deepEqual([...volumesExternes([externe, grand, natif, grand])], [
+    ['20 à 100 cartes', 1], ['Plus de 500 cartes', 2],
+  ]);
+  assert.equal(bilanLots([externe, grand]).cartes, 0);
+  assert.equal(bilanLots([{ ...grand, etape: 'regle' }]).cartes, null);
+});
+
+test('Une ancienne demande sans volume reste lisible et ne crée aucun faux colis', () => {
+  const ancienne = { ...externe, lot: 'Volume non précisé', details: { ...externe.details, volume: null } };
+  assert.equal(volumeValide(ancienne), true);
+  assert.equal(volumeDeclare(ancienne), 'Volume non précisé');
+  assert.equal(statutExterne(ancienne), 'Demande reçue');
+  assert.equal(etatExpedition(ancienne), null);
+});
+
+test('Une étiquette Make ne confirme ni la réception par le vendeur, ni le dépôt', () => {
+  const suivi: Fiche = {
+    ...externe, etape: 'attente', envoi: { aller: 'TEST-1' },
+    historique: [{ action: 'etiquette', etat: 'attente', date: reference }],
+  };
+  assert.equal(statutExterne(suivi), 'Étiquette créée');
+  assert.deepEqual(etatExpedition(suivi), { etat: 'Étiquette créée', date: reference, suivi: 'TEST-1' });
+  assert.equal(statutExterne({ ...suivi, externe: false }), undefined);
+  assert.equal(etatExpedition({ ...suivi, externe: false })?.etat, 'Dépôt attendu');
+  assert.equal(statutExterne({ ...suivi, etape: 'transit' }), 'En transit');
+  assert.equal(statutExterne({ ...suivi, etape: 'compter' }), 'Colis reçu');
+});
+
+test('Les dossiers de test restent exclus des listes, canaux et volumes réels', () => {
+  const qa: Fiche = { ...externe, test: true, canal: 'Meta', etape: 'regle' };
+  const natif = { ...externe, test: false, externe: false };
+  const dossiers = [qa, externe, natif];
+  assert.deepEqual(dossiersDuMode(dossiers), [externe, natif]);
+  assert.deepEqual(dossiersDuMode(dossiers, true), [qa]);
+  assert.equal(volumesExternes(dossiers).get(externe.lot), 1);
+  assert.deepEqual(bilanLots(dossiers).payes, []);
+  const pub = campagnes(donnees([{ depense: 21, depenses_par_canal: { meta: 21 } }]), periode('vue=hier'));
+  assert.equal(mesuresCanaux(pub, dossiers)[0].leads, null);
+});
+
+test('Le suivi manquant peut être complété avant réception sans remplacer un suivi', () => {
+  const op = { action: 'suivi', suivi: 'TEST-123' } as const;
+  for (const etape of ['attente', 'transit'] as const) {
+    const dossier = { ...externe, etape };
+    assert(suiviManquant(dossier));
+    assert.equal(verifierOperation(dossier, op), undefined);
+    assert(verifierOperation({ ...dossier, envoi: { aller: 'TEST-456' } }, op));
+  }
+  assert(verifierOperation(externe, op));
+  assert(verifierOperation({ ...externe, etape: 'compter' }, op));
+  assert.equal(contactPrealable({ ...externe, details: { ...externe.details, volume: '500+' } }), true);
+  assert.equal(contactPrealable({ ...externe, lot: 'Plus de 500 cartes' }), true);
+  assert.equal(contactPrealable({ ...externe, lot: '100 à 500 cartes' }), false);
+  assert.equal(contactPrealable({ ...externe, details: { ...externe.details, nombre: 501 } }), true);
+});
+
+test('La publication attend la vérification du vendeur et les opérations financières restent fermées', () => {
+  const dossier = { ...externe, etape: 'publier' as const };
+  assert.equal(verifierOperation({ ...dossier, lie: false }, { action: 'publier' }), verificationRequise);
+  assert.equal(verifierOperation({ ...dossier, lie: true }, { action: 'publier' }), undefined);
+  assert.equal(reponseVendeur(dossier), undefined);
+  assert.equal(reponseVendeur({ ...dossier, choix: 'cash' }), 'Offre acceptée · Virement');
+  assert.equal(reponseVendeur({ ...dossier, choix: 'trade' }), 'Offre acceptée · Crédit boutique');
+  assert.equal(reponseVendeur({ ...dossier, choix: 'refus' }), 'Offre refusée');
+  for (const d of [externe, { ...externe, test: true }, { ...externe, externe: false }]) {
+    assert(verifierOperation(d, { action: 'controle', verifie: true }));
+    assert(verifierOperation(d, { action: 'virement', reference: 'TEST-123' }));
+    assert(verifierOperation(d, { action: 'credit' }));
+  }
 });

@@ -1,6 +1,39 @@
 import { decalage, type Groupe } from './portefeuille';
 import type { Fiche } from './trade';
 
+// Le mode de test est déterminé par le serveur pour chaque dossier.
+export function dossiersDuMode(dossiers: Fiche[], tests = false) {
+  return dossiers.filter((f) => (f.test === true) === tests);
+}
+
+// Une tranche de volume déclarée sur le formulaire historique ne vaut pas comptage.
+export function volumeValide(f: Fiche) {
+  const exact = Number.isSafeInteger(f.details.nombre);
+  if (f.externe !== true) return (f.externe === undefined || f.externe === false) && exact;
+  return typeof f.lot === 'string' && !!f.lot.trim() &&
+    (exact || f.details.nombre === null) && (f.details.volume == null || typeof f.details.volume === 'string');
+}
+export function volumeDeclare(f: Fiche) {
+  if (f.externe) return f.lot;
+  return f.details.nombre == null ? 'Volume inconnu' : f.details.nombre.toLocaleString('fr-FR') + ' cartes';
+}
+export function volumesExternes(demandes: Fiche[]) {
+  const volumes = new Map<string, number>();
+  for (const f of dossiersDuMode(demandes)) {
+    if (f.externe) volumes.set(f.lot, (volumes.get(f.lot) ?? 0) + 1);
+  }
+  return volumes;
+}
+export const etapesExternes = {
+  etiquette: 'Demande reçue',
+  attente: 'Étiquette créée',
+  transit: 'En transit',
+  compter: 'Colis reçu',
+} as const;
+export function statutExterne(f: Fiche) {
+  if (f.externe) return etapesExternes[f.etape as keyof typeof etapesExternes];
+}
+
 export const periodesTrade = [
   ['jour', 'Aujourd’hui', 'jour'],
   ['hier', 'Hier', 'hier'],
@@ -53,6 +86,11 @@ export function estRecu(f: Fiche) {
   return f.recu ?? action(f, 'reception');
 }
 export function etatExpedition(f: Fiche) {
+  if (f.externe && f.etape === 'etiquette') return null;
+  if (f.externe && f.etape === 'attente' && !f.depotDeclare && !f.etiquetteRecue) {
+    const date = action(f, 'etiquette') ?? f.historique?.find((h) => h.etat === 'attente')?.date;
+    return { date: date ?? f.modifie, etat: etapesExternes.attente, suivi: f.envoi.aller };
+  }
   const derniers: [string | undefined, string, string | undefined][] = [
     [action(f, 'ecarts'), 'Écarts expédiés', f.envoi.ecarts],
     [action(f, 'renvoyer'), 'Retour expédié', f.envoi.retour],
@@ -87,7 +125,7 @@ export function lotRegle(f: Fiche) {
   };
 }
 export function bilanLots(liste: Fiche[]) {
-  const payes = liste.filter(auReglement);
+  const payes = dossiersDuMode(liste).filter(auReglement);
   const lots = payes.map(lotRegle);
   const complets = lots.every((l) => l != null);
   const cartes = complets ? lots.reduce((n, l) => n + l!.nombre, 0) : null;
@@ -205,7 +243,8 @@ export type Indicateur = 'arrivees' | 'leads' | 'acquis' | 'depense' | 'cartes' 
 export const valeurCanal = (c: CanalMesure, cle: Indicateur) =>
   cle === 'conversion' ? (c.leads && c.acquis != null ? c.acquis / c.leads : null) : c[cle];
 
-export function mesuresCanaux(pub: Publicite, demandes: Fiche[], etat?: string) {
+export function mesuresCanaux(pub: Publicite, dossiers: Fiche[], etat?: string) {
+  const demandes = dossiersDuMode(dossiers);
   const groupes = new Map<string, Fiche[]>();
   if (demandes.some((f) => f.canal?.trim()))
     for (const f of demandes) {
