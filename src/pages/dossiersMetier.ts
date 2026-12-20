@@ -40,7 +40,8 @@ export const relancer = (d: Fiche) =>
 export function statut(d: Fiche) {
   if (d.etape === 'attente' && d.depotDeclare) return 'Dépôt à vérifier';
   if (d.etape === 'attente' && d.etiquetteRecue) return 'Étiquette reçue';
-  if (d.etape === 'controle' || d.etape === 'retour') {
+  if (d.etape === 'controle') return 'Justificatifs à vérifier';
+  if (d.etape === 'retour') {
     const reponse = reponseVendeur(d);
     if (reponse) return reponse;
   }
@@ -50,7 +51,10 @@ export function statut(d: Fiche) {
   if (ecarts(d)) return 'Écarts à renvoyer';
   if (d.etape === 'offre' && expire(d)) return 'Offre expirée';
   if (d.etape === 'fiche' && expire(d)) return 'Délai dépassé';
-  if (d.etape === 'regler' && d.credit) return 'Crédit à vérifier';
+  if (d.etape === 'regler' && d.credit) return d.credit === 'confirme'
+    ? 'Carte cadeau émise' : d.credit === 'reserve' ? 'Émission en cours' : 'Carte cadeau à vérifier';
+  if (d.etape === 'regler' && d.choix === 'cash') return 'Virement à enregistrer';
+  if (d.etape === 'regler' && d.choix === 'trade') return 'Carte cadeau à émettre';
   return noms[d.etape];
 }
 export const priorite = (d: Fiche) =>
@@ -82,6 +86,7 @@ export const evenements: Record<string, string> = {
   renvoyer: 'Retour expédié',
   virement: 'Virement enregistré',
   credit: 'Crédit enregistré',
+  carte: 'Carte cadeau émise',
   ecarts: 'Écarts renvoyés',
   expiration: 'Délai expiré',
 };
@@ -99,8 +104,8 @@ export const libelles: Record<string, string> = {
   ecarts: 'Renvoi des écarts',
 };
 export const modes: Record<string, string> = {
-  cash: 'Virement',
-  trade: 'Crédit boutique',
+  cash: 'Cash · Virement',
+  trade: 'Trade · Carte cadeau',
   refus: 'Refus',
   indecis: 'À déterminer',
 };

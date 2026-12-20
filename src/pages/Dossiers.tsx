@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, Navigate, useSearchParams } from 'react-router-dom';
 import {
   ArrowLeft,
@@ -25,7 +25,7 @@ import {
 import { dossiersDuMode, etapesExternes, nomCanal, volumeDeclare } from '../services/tradeMesures';
 import { reponseVendeur, suiviManquant } from '../services/traitementTrade';
 import { Titre } from '../ui/qg';
-import { noms, useTrade, type Equipe, type Fiche, type Operation, type Etape } from '../services/trade';
+import { actionReglement, noms, useTrade, type Equipe, type Fiche, type Operation, type Etape, type Reglement, type Versions } from '../services/trade';
 import {
   actif,
   attente,
@@ -178,8 +178,9 @@ function Tableau({ equipe, trade }: { equipe: Equipe; trade: ReturnType<typeof u
     au = p.get('au') || '';
   const terme = normaliser(q);
   const file = filtre === 'actions' || filtre === 'relance';
+  const enAttente = (x: Fiche) => traiter(x) || !!actionReglement(equipe, x);
   const lignes = ds.filter((x) => {
-    if (!dansFiltre(x, filtre) || (canal && canal !== sourceDe(x))) return false;
+    if (!(filtre === 'actions' ? enAttente(x) : dansFiltre(x, filtre)) || (canal && canal !== sourceDe(x))) return false;
     if (dates) {
       const quand = jour(
         sur === 'cree'
@@ -203,6 +204,9 @@ function Tableau({ equipe, trade }: { equipe: Equipe; trade: ReturnType<typeof u
     i = Math.min(page, pages - 1);
   const liste = lignes.slice(i * taille, (i + 1) * taille);
   const d = ds.find((x) => x.uid === selection) ?? liste[0];
+  // Aucune copie des pièces, seulement les identifiants de versions examinées
+  // pour ce dossier. Le changement de personne ou de droits réinitialise la revue.
+  const examens = useMemo<Versions>(() => ({}), [d?.uid, d?.test, equipe.role, equipe.justificatifsActifs]);
   const ongletCourant = d && (d.test || !d.contact) && tab === 'mail' ? 'action' : tab;
   const index = lignes.findIndex((x) => x.uid === d?.uid);
   const suivante = lignes[index + 1] ?? (lignes.length > 1 ? lignes[0] : null);
@@ -265,7 +269,7 @@ function Tableau({ equipe, trade }: { equipe: Equipe; trade: ReturnType<typeof u
     borner(false);
     reset(f);
   }
-  async function executer(op: Operation, libelle: string) {
+  async function executer(op: Operation | Reglement, libelle: string) {
     if (!d || verrou.current) return;
     verrou.current = true;
     patienter(true);
@@ -333,7 +337,7 @@ function Tableau({ equipe, trade }: { equipe: Equipe; trade: ReturnType<typeof u
               <nav aria-label="Priorités">
                 {(
                   [
-                    ['actions', 'À traiter', traiter],
+                    ['actions', 'À traiter', enAttente],
                     ['relance', 'À relancer', relancer],
                   ] as const
                 ).map(([v, n, test]) => tests && v === 'relance' ? null : (
@@ -520,8 +524,11 @@ function Tableau({ equipe, trade }: { equipe: Equipe; trade: ReturnType<typeof u
               {erreur && <p role="alert">{erreur}</p>}
               {ongletCourant === 'action' ? (
                 <Traitement
-                  key={d.rev}
+                  key={[d.rev, d.etape, d.choix, equipe.role, equipe.carteActive, equipe.justificatifsActifs, d.credit].join('-')}
                   d={d}
+                  trade={trade}
+                  equipe={equipe}
+                  examens={examens}
                   saisies={saisies.current}
                   bloque={bloque}
                   executer={executer}

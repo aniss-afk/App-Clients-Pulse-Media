@@ -517,3 +517,44 @@
 .df-track li {
   scroll-snap-align: center;
 }
+
+.df-decision {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 190px), 1fr));
+  gap: 12px;
+}
+.df-decision dt {
+  color: var(--ink-2);
+  font-size: 12px;
+  margin-bottom: 4px;
+}
+.df-decision dd { font-size: 14px; }
+.df-decision strong { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.df-reglement {
+  display: grid;
+  gap: 15px;
+  padding: 18px 0 4px;
+  border-top: 1px solid var(--line);
+}
+.df-pieces-titre, .df-piece {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+}
+.df-piece {
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 12px;
+}
+.df-piece > div { flex: 1 1 140px; }
+.df-reglement .df-text, .df-reglement .df-check { min-height: 36px; }
+.df-reglement h4 { font-size: 16px; }
+.df-reglement .df-primary { min-height: 44px; }
+.df-reglement .df-check { gap: 8px; }
+.df-reglement .df-confirm > div { flex-wrap: wrap; }
+@container fiche (max-width: 410px) {
+  .df-piece > div { flex-basis: 100%; }
+  .df-reglement .df-text { font-size: 13px; }
+  .df-reglement .df-check { min-height: 42px; }
+}
