@@ -10,6 +10,24 @@ import {
 } from '../src/services/tradeMesures';
 import type { Groupe, Jour } from '../src/services/portefeuille';
 import type { Fiche } from '../src/services/trade';
+import { accesRachats, urlEquipe } from '../src/services/rachats';
+
+test('Dossiers exige le bon titulaire, les deux options et le service Pulse de production', () => {
+  const titulaire = 'ef878789-580e-41b0-abfe-c7928b525ea3';
+  const origine = 'https://app.bypulsemedia.fr';
+  const service = 'https://cnyjtqbjzzgblmxqcbzw.supabase.co';
+  const d = { multimarque: true, rachats: true };
+  assert.equal(urlEquipe, service + '/functions/v1/toc-vendeurs/api/equipe');
+  assert.equal(accesRachats(titulaire, d, origine, undefined, 'production'), true);
+  assert.equal(accesRachats(titulaire, d, origine, service + '/', 'production'), true);
+  assert.equal(accesRachats(null, d, origine, service, 'production'), false);
+  assert.equal(accesRachats('autre', d, origine, service, 'production'), false);
+  assert.equal(accesRachats(titulaire, { ...d, rachats: false }, origine, service, 'production'), false);
+  assert.equal(accesRachats(titulaire, { ...d, multimarque: false }, origine, service, 'production'), false);
+  assert.equal(accesRachats(titulaire, d, origine, service, 'maquette'), false);
+  assert.equal(accesRachats(titulaire, d, 'https://app.tradeorcash.fr', service, 'production'), false);
+  assert.equal(accesRachats(titulaire, d, origine, service + '.example.org', 'production'), false);
+});
 
 const reference = '2026-03-30';
 const periode = (p: string) => plageTrade(new URLSearchParams(p), reference, true);

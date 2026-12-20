@@ -29,6 +29,7 @@
 .px-avatar{height:36px;width:36px;flex-shrink:0;display:grid;place-items:center;color:var(--ink);font-weight:500;font-size:13px;background:var(--sunk);border-radius:50%}
 .px-person .px-avatar{height:43px;width:43px;font-size:15px}
 .px-person-title{flex:1;min-width:0}
+.px-person-title small{overflow-wrap:anywhere}
 .px-person-title label{display:flex;gap:7px;position:relative;width:fit-content;align-items:center}
 .px-person-title label select{position:absolute;inset:0;opacity:0;width:100%;cursor:pointer}
 .px-person-title label:focus-within{outline:2px solid var(--ink)}

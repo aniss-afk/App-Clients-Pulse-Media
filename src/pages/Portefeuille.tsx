@@ -1,6 +1,8 @@
 import { Approvisionnement } from './Approvisionnement';
 import { choixMarque, fenetreMarque, periodes } from './AccueilVue';
 import { useModules } from '../Modules';
+import { useMoi } from '../auth/Porte';
+import { dossiersActifs } from '../services/rachats';
 import { useCallback, lazy, Suspense } from 'react';
 import { Link, Navigate, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { ArrowUpRight, ChevronDown, RefreshCw } from 'lucide-react';
@@ -69,13 +71,14 @@ export function Portefeuille({ etat }: { etat: ReturnType<typeof usePortefeuille
   const [params, setParams] = useSearchParams();
   const { groupe, erreur, relire } = etat;
   const droits = useModules();
+  const moi = useMoi();
   const detail = pathname.endsWith('/performance');
   if (erreur) return <button className="self-start" onClick={() => void relire()}>Lecture interrompue · Réessayer</button>;
   if (groupe === false) return <Navigate to="/" replace />;
   if (!groupe || !groupe.marques.every(m => Array.isArray(m.jours))) return <p role="status">Chargement…</p>;
   if (pathname.startsWith(scopes[1])) {
     const dossiers = pathname.endsWith('/dossiers');
-    if (dossiers && (!droits.rachats || import.meta.env.VITE_TOC_API !== 'https://vendeur.tradeorcash.fr'))
+    if (dossiers && !dossiersActifs(moi?.clientId, droits))
       return <Navigate to={scopes[1]} replace/>;
     return <Suspense fallback={<p role="status">Chargement…</p>}>
       {dossiers ? <Dossiers/> : <Trade groupe={groupe} relire={relire}/>}
