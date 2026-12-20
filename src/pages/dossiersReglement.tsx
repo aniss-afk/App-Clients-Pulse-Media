@@ -59,6 +59,12 @@ function Verification({d, equipe, trade, examens, bloque, montant, executer}: Pr
   const confirmation = useRef<HTMLDivElement>(null);
   const verouille = useRef(false);
 
+  function annulerConfirmation() {
+    demander(false);
+    attester(false);
+    saisir('');
+  }
+
   async function lire(piece?: Piece) {
     if (controleur.current || verouille.current) return;
     const c = new AbortController();
@@ -66,7 +72,6 @@ function Verification({d, equipe, trade, examens, bloque, montant, executer}: Pr
     const limite = window.setTimeout(() => c.abort(), 30000);
     charger(piece?.type ?? 'liste');
     signaler('');
-    demander(false);
     try {
       if (piece) {
         const { fichier, nom } = await trade.consulter(d, piece, c.signal);
@@ -76,24 +81,47 @@ function Verification({d, equipe, trade, examens, bloque, montant, executer}: Pr
       } else {
         const resultat = await trade.justificatifs(d, c.signal);
         if (c.signal.aborted) return;
-        // La confirmation d'une ancienne version ne vaut jamais pour un nouveau fichier.
+        // La révision du dossier ne change pas quand le vendeur remplace une pièce.
+        const presentes: Versions = {};
+        if (resultat.disponible) {
+          for (const p of resultat.pieces) presentes[p.type] = p.version;
+        }
+        if (liste && liste.disponible === resultat.disponible &&
+            !!liste.documentsAVerifier === !!resultat.documentsAVerifier &&
+            liste.pieces.length === resultat.pieces.length &&
+            liste.pieces.every(p => presentes[p.type] === p.version)) return;
+
+        annulerConfirmation();
         const deja: Versions = {};
-        for (const p of resultat.pieces) {
-          if (examens[p.type] === p.version) deja[p.type] = p.version;
-          else delete examens[p.type];
+        const verifies: Versions = {};
+        for (const type of Object.keys(titres) as Piece['type'][]) {
+          const version = presentes[type];
+          if (version && examens[type] === version) {
+            verifies[type] = version;
+            deja[type] = version;
+          } else {
+            delete examens[type];
+            if (version && lus[type] === version) deja[type] = version;
+          }
         }
         consulter(deja);
-        verifier(deja);
+        verifier(verifies);
         montrer(resultat);
       }
     } catch (e) {
+      if (controleur.current !== c) return;
+      annulerConfirmation();
       if (!c.signal.aborted) signaler(e instanceof Error && !(e instanceof TypeError)
         ? e.message : 'Impossible de charger les justificatifs. Réessayez.');
       montrer(null);
     } finally {
       clearTimeout(limite);
       if (controleur.current === c) {
-        if (c.signal.aborted) signaler('Délai dépassé. Actualisez les justificatifs.');
+        if (c.signal.aborted) {
+          annulerConfirmation();
+          montrer(null);
+          signaler('Délai dépassé. Actualisez les justificatifs.');
+        }
         controleur.current = null;
         charger(null);
       }
@@ -101,8 +129,10 @@ function Verification({d, equipe, trade, examens, bloque, montant, executer}: Pr
   }
 
   useEffect(() => {
-    // La clé du composant inclut le dossier, la révision, le rôle et les droits courants.
+    // Une lecture des métadonnées par réponse équipe, sans télécharger les fichiers.
     void lire();
+  }, [equipe]);
+  useEffect(() => {
     return () => {
       controleur.current?.abort();
       controleur.current = null;
@@ -125,7 +155,7 @@ function Verification({d, equipe, trade, examens, bloque, montant, executer}: Pr
     : automatique ? 'Valider et émettre la carte cadeau' : 'Valider le contrôle';
 
   async function valider() {
-    if (verouille.current || attente || !pret || !action) return;
+    if (controleur.current || verouille.current || attente || !pret || !action) return;
     verouille.current = true;
     const versions: Versions = {};
     for (const p of pieces) if (p) versions[p.type] = p.version;
