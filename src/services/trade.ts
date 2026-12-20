@@ -4,7 +4,8 @@ import { supabase } from '../auth/supabase';
 import { useModules } from '../Modules';
 import { dossiersActifs, urlEquipe } from './rachats';
 import { volumeValide } from './tradeMesures';
-import { verifierOperation } from './traitementTrade';
+import { verifierOperation, peutExaminer, referenceValide } from './traitementTrade';
+export { peutExaminer, piecesRequises, referenceValide } from './traitementTrade';
 
 // Projections publiques de l’API dédiée Trade or Cash (src/commun/metier.ts).
 // Les valeurs monétaires de ce contrat sont en centimes. Le serveur
@@ -99,7 +100,7 @@ export type Fiche = Dossier & {
   modifie: string;
   recu?: string;
   historique?: { action: string; date: string; etat: string }[];
-  credit?: string;
+  credit?: string | null;
   details: {
     nom: string;
     cp: string;
@@ -119,7 +120,9 @@ export type Fiche = Dossier & {
 export type Equipe = {
   role: 'operation' | 'finance' | 'responsable';
   dossiers: Fiche[];
-  creditActif: boolean;
+  creditActif?: boolean;
+  justificatifsActifs?: boolean;
+  carteActive?: boolean;
 };
 export const noms: Record<Etape, string> = {
   etiquette: 'Étiquette à préparer',
@@ -154,7 +157,9 @@ function equipe(valeur: unknown): Equipe {
   if (
     !x ||
     !['operation', 'finance', 'responsable'].includes(x.role) ||
-    typeof x.creditActif !== 'boolean' ||
+    (x.creditActif !== undefined && typeof x.creditActif !== 'boolean') ||
+    (x.justificatifsActifs !== undefined && typeof x.justificatifsActifs !== 'boolean') ||
+    (x.carteActive !== undefined && typeof x.carteActive !== 'boolean') ||
     !Array.isArray(x.dossiers) ||
     !x.dossiers.every(
       (d) =>
@@ -183,27 +188,37 @@ function equipe(valeur: unknown): Equipe {
 }
 
 // Ne jamais rediriger le jeton vers une URL fournie par le client ou déduite d’un dossier.
-async function appel(user: string, signal: AbortSignal, commande?: { fiche: Fiche; operation: Operation }) {
+async function requeteEquipe(user: string, signal: AbortSignal, chemin: string, corps?: object) {
   const {
     data: { session },
   } = await supabase.auth.getSession();
   if (!session?.access_token || session.user.id !== user)
     throw new ErreurDossier('Reconnectez-vous à votre espace.');
-  if (commande && !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(commande.fiche.uid))
-    throw new ErreurDossier('Référence de dossier incorrecte.');
-  const r = await fetch(urlEquipe + (commande ? '/' + commande.fiche.uid : '?site=1'), {
+  return fetch(urlEquipe + chemin, {
     signal,
-    method: commande ? 'POST' : 'GET',
+    method: corps ? 'POST' : 'GET',
     cache: 'no-store',
     credentials: 'omit',
     redirect: 'error',
     referrerPolicy: 'no-referrer',
     headers: {
       Authorization: 'Bearer ' + session.access_token,
-      ...(commande ? { 'Content-Type': 'application/json' } : {}),
+      ...(corps ? { 'Content-Type': 'application/json' } : {}),
     },
-    body: commande ? JSON.stringify({ rev: commande.fiche.rev, operation: commande.operation }) : undefined,
+    body: corps ? JSON.stringify(corps) : undefined,
   });
+}
+
+const uuid = (x: unknown): x is string =>
+  typeof x === 'string' && /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(x);
+function cheminFiche(d: Fiche) {
+  if (!uuid(d.uid)) throw new ErreurDossier('Référence de dossier incorrecte.');
+  return '/' + d.uid;
+}
+async function appel(user: string, signal: AbortSignal, commande?: { fiche: Fiche; operation: Operation }) {
+  const r = await requeteEquipe(user, signal,
+    commande ? cheminFiche(commande.fiche) : '?site=1',
+    commande && { rev: commande.fiche.rev, operation: commande.operation });
   if (!r.ok) {
     if (r.status === 401 || r.status === 403) throw new ErreurDossier(interdit);
     if (r.status === 409)
@@ -216,6 +231,92 @@ async function appel(user: string, signal: AbortSignal, commande?: { fiche: Fich
     throw new ErreurDossier(indisponible);
   }
   return r.json();
+}
+
+const typesPieces = ['identite', 'recto', 'verso', 'rib'] as const;
+export type Piece = { type: (typeof typesPieces)[number]; version: string; date: string };
+export type EtatPieces = { disponible: boolean; pieces: Piece[]; documentsAVerifier?: boolean };
+export type Versions = Partial<Record<Piece['type'], string>>;
+export type Reglement = { action: 'controle' | 'virement' | 'carte'; versions: Versions; reference?: string };
+export function actionReglement(equipe: Equipe, d: Fiche, nouvelleVersion = false): Reglement['action'] | null {
+  if (!peutExaminer(equipe, d) || !d.offre || d.credit) return null;
+  if (d.choix !== 'cash' && d.choix !== 'trade') return null;
+  const total = calcul(d.offre.lignes);
+  if (total.devis || total[d.choix] <= 0 ||
+      (d.offre[d.choix] != null && d.offre[d.choix] !== total[d.choix])) return null;
+  if (d.etape === 'controle' || nouvelleVersion) return 'controle';
+  if (d.choix === 'cash') return 'virement';
+  return equipe.carteActive === true ? 'carte' : null;
+}
+
+function validerPieces(x: EtatPieces): EtatPieces {
+  if (!x || typeof x.disponible !== 'boolean' || !Array.isArray(x.pieces) ||
+    (x.documentsAVerifier !== undefined && typeof x.documentsAVerifier !== 'boolean') ||
+    new Set(x.pieces.map(p => p?.type)).size !== x.pieces.length ||
+    x.pieces.some(p => !p || !typesPieces.includes(p.type) || !uuid(p.version) ||
+      typeof p.date !== 'string' || !Number.isFinite(Date.parse(p.date))))
+    throw new ErreurDossier('Impossible de vérifier les justificatifs.');
+  return x;
+}
+
+// Seules les références des versions examinées accompagnent la décision.
+// Le serveur valide les consultations et calcule le montant depuis l’offre.
+function decision(e: Equipe, d: Fiche, r: Reglement) {
+  // Le serveur vérifie le changement de versions en cas de second contrôle.
+  if (r.action !== actionReglement(e, d, r.action === 'controle')) throw new ErreurDossier(interdit);
+  const versions: Versions = {};
+  const v = r.versions;
+  if (uuid(v.identite)) versions.identite = v.identite;
+  else if (uuid(v.recto) && uuid(v.verso)) {
+    versions.recto = v.recto;
+    versions.verso = v.verso;
+  } else throw new ErreurDossier('Vérifiez la pièce d’identité.');
+  if (d.choix === 'cash') {
+    if (!uuid(v.rib)) throw new ErreurDossier('Vérifiez le RIB.');
+    versions.rib = v.rib;
+  }
+  const demande = { rev: d.rev, action: r.action, versions };
+  if (r.action === 'controle' && d.choix === 'trade' && e.carteActive === true)
+    return { ...demande, emettreCarte: true };
+  if (r.action !== 'virement') return demande;
+  const reference = r.reference?.trim() ?? '';
+  if (!referenceValide(reference)) throw new ErreurDossier('Référence de virement incorrecte.');
+  return { ...demande, reference };
+}
+
+async function verifierReponse(r: Response) {
+  if (r.ok) return;
+  if (r.status === 401 || r.status === 403) throw new ErreurDossier(interdit);
+  const erreur = await r.json().catch(() => null);
+  const message = erreur?.erreur;
+  if (r.status === 503 && message === 'Aucune carte émise. Vérifiez la connexion et les droits Shopify.')
+    throw new ErreurDossier(message);
+  if (r.status === 502) throw new ErreurDossier('Émission à vérifier dans Shopify. Ne créez aucune autre carte pour ce dossier.');
+  if (r.status < 500 && typeof message === 'string' && message.length > 0 && message.length < 240)
+    throw new ErreurDossier(message);
+  if (r.status === 409)
+    throw new ErreurDossier('Le dossier ou une pièce a changé. Actualisez le dossier et vérifiez les justificatifs.');
+  throw new ErreurDossier('Résultat non confirmé. Consultez le journal avant toute nouvelle tentative.');
+}
+
+async function lirePieces(user: string, d: Fiche, signal: AbortSignal) {
+  const r = await requeteEquipe(user, signal, cheminFiche(d) + '/justificatifs');
+  await verifierReponse(r);
+  return validerPieces(await r.json());
+}
+
+async function obtenirPiece(user: string, d: Fiche, piece: Piece, signal: AbortSignal) {
+  if (!typesPieces.includes(piece.type) || !uuid(piece.version) || (piece.type === 'rib' && d.choix !== 'cash'))
+    throw new ErreurDossier(interdit);
+  const r = await requeteEquipe(user, signal,
+    cheminFiche(d) + '/justificatifs/' + piece.type + '?version=' + piece.version);
+  await verifierReponse(r);
+  const type = r.headers.get('Content-Type')?.split(';')[0].trim();
+  const extension = type === 'image/png' ? 'png' : type === 'image/jpeg' ? 'jpg' : type === 'application/pdf' ? 'pdf' : null;
+  if (!extension) throw new ErreurDossier('Format de pièce non reconnu.');
+  const fichier = await r.blob();
+  if (!fichier.size || signal.aborted) throw new ErreurDossier('Téléchargement interrompu.');
+  return { fichier, nom: piece.type + '.' + extension };
 }
 
 type Lecture = { identite: string; data: Equipe | null; erreur: string; chargement: boolean };
@@ -278,10 +379,22 @@ export function useTrade() {
   }, [identite, actualiser]);
   const courant = identite && lecture?.identite === identite ? lecture : null;
   const data = courant?.data ?? null;
-  const appliquer = async (fiche: Fiche, operation: Operation) => {
+  function autoriserFiche(fiche: Fiche) {
+    const d = data?.dossiers.find(x => x.uid === fiche.uid);
+    if (!identite || !data || !d || d.rev !== fiche.rev || busy.current || !peutExaminer(data, d))
+      throw new ErreurDossier(interdit);
+    return d;
+  }
+  const justificatifs = (fiche: Fiche, signal: AbortSignal) =>
+    lirePieces(identite, autoriserFiche(fiche), signal);
+  const consulter = (fiche: Fiche, piece: Piece, signal: AbortSignal) =>
+    obtenirPiece(identite, autoriserFiche(fiche), piece, signal);
+
+  const appliquer = async (fiche: Fiche, operation: Operation | Reglement) => {
     const dossier = data?.dossiers.find((d) => d.uid === fiche.uid);
     if (
       !identite ||
+      !data ||
       !dossier ||
       busy.current ||
       courant?.chargement ||
@@ -289,14 +402,26 @@ export function useTrade() {
       dossier.test !== fiche.test
     )
       throw new ErreurDossier('Actualisez le dossier avant de poursuivre.');
-    const refus = verifierOperation(dossier, operation);
-    if (refus) throw new ErreurDossier(refus);
+    if (!('versions' in operation)) {
+      const refus = verifierOperation(dossier, operation);
+      if (refus) throw new ErreurDossier(refus);
+    }
     busy.current = true;
     const controleur = new AbortController();
     const delai = window.setTimeout(() => controleur.abort(), 45000);
     try {
-      const retour = await appel(identite, controleur.signal, { fiche, operation });
-      if (retour?.ok !== true) throw new Error();
+      if ('versions' in operation) {
+        const commande = decision(data, dossier, operation);
+        const reponse = await requeteEquipe(
+          identite, controleur.signal, cheminFiche(dossier) + '/reglement', commande,
+        );
+        await verifierReponse(reponse);
+        const retour = await reponse.json();
+        if (retour?.ok !== true) throw new Error();
+      } else {
+        const retour = await appel(identite, controleur.signal, { fiche, operation });
+        if (retour?.ok !== true) throw new Error();
+      }
     } catch (e) {
       throw e instanceof ErreurDossier
         ? e
@@ -316,6 +441,8 @@ export function useTrade() {
     chargement: configure && (!courant || courant.chargement),
     erreur: courant?.erreur ?? '',
     actualiser,
+    justificatifs,
+    consulter,
     appliquer,
   };
 }

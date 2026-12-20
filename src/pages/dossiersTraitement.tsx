@@ -1,17 +1,21 @@
 import { useRef, useState } from 'react';
 import { Check, ChevronRight, Plus, Trash2 } from 'lucide-react';
-import { calcul, euros, noms, type Fiche, type Ligne, type Operation } from '../services/trade';
+import { calcul, euros, type Fiche, type Ligne, type Equipe, type Operation, type Reglement, type Versions, type useTrade } from '../services/trade';
 import { contactPrealable, reponseVendeur, suiviManquant, verificationRequise } from '../services/traitementTrade';
 import { action, volumeDeclare } from '../services/tradeMesures';
 import { date, ecarts, expire, modes, statut } from './dossiersMetier';
+import { Regler } from './dossiersReglement';
 
 type Brouillon = { lignes: Ligne[]; motif: string; reference: string };
 export type Saisies = Map<string, Brouillon>;
 type Props = {
   d: Fiche;
+  equipe: Equipe;
+  trade: Pick<ReturnType<typeof useTrade>, 'justificatifs' | 'consulter'>;
+  examens: Versions;
   saisies: Saisies;
   bloque: boolean;
-  executer: (operation: Operation, libelle: string) => Promise<void>;
+  executer: (operation: Operation | Reglement, libelle: string) => Promise<void>;
   ecrire: () => void;
 };
 const nouvelleLigne = (): Ligne => ({ libelle: '', type: 'cote', etat: 'NM', cote: null, nombre: 1 });
@@ -24,7 +28,7 @@ function total(lignes: Ligne[]) {
   }
 }
 
-export function Traitement({ d, saisies, bloque, executer, ecrire }: Props) {
+export function Traitement({ d, equipe, trade, examens, saisies, bloque, executer, ecrire }: Props) {
   const cle = d.uid + '-' + d.rev;
   const [saisie, editer] = useState<Brouillon>(
     () =>
@@ -46,6 +50,10 @@ export function Traitement({ d, saisies, bloque, executer, ecrire }: Props) {
   const reponse = reponseVendeur(d);
   const decision = action(d, 'decision');
   const montant = d.offre ? calcul(d.offre.lignes) : null;
+  const cash = d.offre?.cash ?? montant?.cash;
+  const tradeMontant = d.offre?.trade ?? montant?.trade;
+  const accepte = d.choix === 'cash' ? cash : d.choix === 'trade' ? tradeMontant : undefined;
+  const preference = Object.hasOwnProperty.call(modes, d.details.mode) ? modes[d.details.mode] : 'Non précisée';
   const proposition = total(lignes);
   const comptageValide =
     !!proposition && !proposition.devis && lignes.every((l) => l.libelle.trim().length > 0);
@@ -98,8 +106,15 @@ export function Traitement({ d, saisies, bloque, executer, ecrire }: Props) {
   );
   return (
     <div className="df-pane">
-      <h3>{reponse ?? (e === 'compter' ? 'Expertise du lot' : statut(d))}</h3>
-      {reponse && <small>{decision && 'Réponse du ' + date(decision) + ' · '}{noms[e]}</small>}
+      <h3>{e === 'compter' ? 'Expertise du lot' : statut(d)}</h3>
+      <dl className="df-decision">
+        <div><dt>Préférence déclarée</dt><dd>{preference}</dd></div>
+        <div><dt>Choix final{decision ? ' · ' + date(decision) : ''}</dt>
+          <dd>{d.choix && reponse ? modes[d.choix] : e === 'offre' ? 'Réponse attendue' : 'Non renseigné'}
+            {accepte != null && <strong> · {euros(accepte)}</strong>}
+          </dd>
+        </div>
+      </dl>
       <div className="df-stats">
         <div>
           {d.externe ? 'Volume déclaré' : 'Déclarées'}
@@ -114,11 +129,7 @@ export function Traitement({ d, saisies, bloque, executer, ecrire }: Props) {
               Retenues<b>{montant.reprises}</b>
             </div>
           </>
-        ) : d.externe && !modes[d.details.mode] ? null : (
-          <div>
-            Préférence<b>{modes[d.details.mode] ?? '—'}</b>
-          </div>
-        )}
+        ) : null}
       </div>
       {montant && (
         <>
@@ -137,10 +148,10 @@ export function Traitement({ d, saisies, bloque, executer, ecrire }: Props) {
           </details>
           <div className="df-stats">
             <div>
-              Virement<b>{euros(montant.cash)}</b>
+              Cash proposé<b>{euros(cash!)}</b>
             </div>
             <div>
-              Crédit boutique<b>{euros(montant.trade)}</b>
+              Trade proposé<b>{euros(tradeMontant!)}</b>
             </div>
           </div>
         </>
@@ -355,7 +366,10 @@ export function Traitement({ d, saisies, bloque, executer, ecrire }: Props) {
             </>
           )}
           {['controle', 'regler'].includes(e) && (
-            <p>Les contrôles et les règlements sont gérés hors de cet espace.</p>
+            accepte != null && Number.isSafeInteger(accepte) && accepte > 0 && montant && !montant.devis
+              ? <Regler d={d} equipe={equipe} trade={trade} examens={examens} bloque={bloque}
+                  montant={accepte} executer={executer}/>
+              : <p>Offre à vérifier avant de poursuivre le règlement.</p>
           )}
           {e === 'retour' && suivi('renvoyer', 'Confirmer le renvoi')}
           {ecarts(d) && suivi('ecarts', 'Confirmer le renvoi des écarts')}

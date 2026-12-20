@@ -14,10 +14,10 @@ import {
   volumeValide,
 } from '../src/services/tradeMesures';
 import type { Groupe, Jour } from '../src/services/portefeuille';
-import type { Fiche } from '../src/services/trade';
+import type { Fiche, Equipe, Piece } from '../src/services/trade';
 import { accesRachats, urlEquipe } from '../src/services/rachats';
 import {
-  contactPrealable, reponseVendeur, suiviManquant, verifierOperation, verificationRequise,
+  peutExaminer, piecesRequises, referenceValide, contactPrealable, reponseVendeur, suiviManquant, verifierOperation, verificationRequise,
 } from '../src/services/traitementTrade';
 
 test('Dossiers exige le bon titulaire, les deux options et le service Pulse de production', () => {
@@ -214,17 +214,35 @@ test('Le suivi manquant peut être complété avant réception sans remplacer un
   assert.equal(contactPrealable({ ...externe, details: { ...externe.details, nombre: 501 } }), true);
 });
 
-test('La publication attend la vérification du vendeur et les opérations financières restent fermées', () => {
+test('La publication attend la vérification du vendeur et les opérations financières restent isolées', () => {
   const dossier = { ...externe, etape: 'publier' as const };
   assert.equal(verifierOperation({ ...dossier, lie: false }, { action: 'publier' }), verificationRequise);
   assert.equal(verifierOperation({ ...dossier, lie: true }, { action: 'publier' }), undefined);
   assert.equal(reponseVendeur(dossier), undefined);
   assert.equal(reponseVendeur({ ...dossier, choix: 'cash' }), 'Offre acceptée · Virement');
-  assert.equal(reponseVendeur({ ...dossier, choix: 'trade' }), 'Offre acceptée · Crédit boutique');
+  assert.equal(reponseVendeur({ ...dossier, choix: 'trade' }), 'Offre acceptée · Carte cadeau');
   assert.equal(reponseVendeur({ ...dossier, choix: 'refus' }), 'Offre refusée');
   for (const d of [externe, { ...externe, test: true }, { ...externe, externe: false }]) {
     assert(verifierOperation(d, { action: 'controle', verifie: true }));
     assert(verifierOperation(d, { action: 'virement', reference: 'TEST-123' }));
     assert(verifierOperation(d, { action: 'credit' }));
   }
+});
+
+test('Seuls les responsables habilités peuvent examiner les pièces des dossiers acceptés', () => {
+  const agent: Equipe = { role:'finance', justificatifsActifs:true, dossiers:[] };
+  const cash: Fiche = { ...externe, lie:true, etape:'controle', choix:'cash' };
+  const trade: Fiche = { ...cash, choix:'trade', etape:'regler' };
+  assert(peutExaminer(agent, cash));
+  assert(peutExaminer({ ...agent,role:'responsable' },trade));
+  assert(!peutExaminer({ ...agent,role:'operation' },cash));
+  assert(!peutExaminer({ ...agent,justificatifsActifs:false },cash));
+  for (const cas of [{test:true}, {lie:false}, {etape:'offre'}, {choix:'refus'}, {etape:'regle'}] as const)
+    assert(!peutExaminer(agent, { ...cash, ...cas }));
+  const pdf: Piece = {type:'identite', date:'2026-12-19', version:'v1'};
+  assert.deepEqual(piecesRequises(cash,[]), ['recto','verso','rib']);
+  assert.deepEqual(piecesRequises(cash,[pdf]), ['identite','rib']);
+  assert.deepEqual(piecesRequises(trade,[pdf, {...pdf,type:'rib'}]), ['identite']);
+  assert(referenceValide('REF-1234'));
+  for (const ref of ['ABC', ' ', 'X'.repeat(46), 'ABC123/DEF']) assert(!referenceValide(ref));
 });
