@@ -1,14 +1,8 @@
 import type { Fiche, Operation, Equipe, Piece } from './trade';
+import { portVendeur } from './tradeMesures';
 
 export function suiviManquant(d: Fiche) {
-  return (d.etape === 'attente' || d.etape === 'transit') && !d.envoi.aller;
-}
-
-export function contactPrealable(d: Fiche) {
-  return d.etape === 'etiquette' && (
-    (d.details.nombre ?? 0) > 500 ||
-    /500\s*\+|(?:plus de|>)\s*500/i.test(d.details.volume + ' ' + d.lot)
-  );
+  return d.externe === true && !portVendeur(d) && (d.etape === 'attente' || d.etape === 'transit') && !d.envoi.aller;
 }
 
 export function reponseVendeur(d: Fiche) {
@@ -30,6 +24,9 @@ export function verifierOperation(d: Fiche, op: Operation) {
     case 'virement':
     case 'credit':
       return 'Utilisez le contrôle des justificatifs pour effectuer cette opération.';
+    case 'etiquette':
+      if (d.details.source === 'direct') return 'Cet envoi est déjà pris en charge automatiquement.';
+      break;
     case 'suivi':
       if (!suiviManquant(d)) return 'Le suivi de ce colis ne peut plus être complété.';
       break;

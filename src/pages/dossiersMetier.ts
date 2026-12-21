@@ -1,5 +1,5 @@
 import { noms, type Fiche, type Etape } from '../services/trade';
-import { etapesExternes, statutExterne } from '../services/tradeMesures';
+import { etapesExternes, portVendeur, statutExterne } from '../services/tradeMesures';
 import { reponseVendeur, suiviManquant } from '../services/traitementTrade';
 
 const fr = new Intl.DateTimeFormat('fr-FR', {
@@ -31,7 +31,8 @@ export const traiter = (d: Fiche) =>
   ecarts(d) ||
   suiviManquant(d) ||
   !!(d.etape === 'attente' && d.depotDeclare) ||
-  ['etiquette', 'compter', 'publier', 'retour'].includes(d.etape);
+  (d.etape === 'etiquette' && d.details.source !== 'direct') ||
+  ['compter', 'publier', 'retour'].includes(d.etape);
 export const relancer = (d: Fiche) =>
   !d.test && !!d.contact &&
   !expire(d) &&
@@ -40,6 +41,8 @@ export const relancer = (d: Fiche) =>
 export function statut(d: Fiche) {
   if (d.etape === 'attente' && d.depotDeclare) return 'Dépôt à vérifier';
   if (d.etape === 'attente' && d.etiquetteRecue) return 'Étiquette reçue';
+  if (d.etape === 'etiquette' && d.details.source === 'direct') return 'Documents en préparation';
+  if (d.etape === 'attente' && portVendeur(d)) return 'Dépôt attendu';
   if (d.etape === 'controle') return 'Justificatifs à vérifier';
   if (d.etape === 'retour') {
     const reponse = reponseVendeur(d);
@@ -60,7 +63,7 @@ export function statut(d: Fiche) {
 export const priorite = (d: Fiche) =>
   suiviManquant(d) ? 'Suivi à compléter'
   : d.etape === 'compter' ? 'Expertise à réaliser'
-  : d.etape === 'etiquette' ? 'Étiquette à enregistrer'
+  : d.etape === 'etiquette' && d.details.source !== 'direct' ? 'Étiquette à enregistrer'
   : d.etape === 'retour' ? 'Retour à préparer'
   : relancer(d)
     ? d.etape === 'offre'
@@ -72,6 +75,7 @@ export const priorite = (d: Fiche) =>
 export const evenements: Record<string, string> = {
   demande: 'Demande reçue',
   etiquette: 'Étiquette enregistrée',
+  fiche_prete: 'Fiche de reprise prête',
   suivi: 'Numéro de suivi complété',
   etiquette_recue: 'Étiquette reçue par le vendeur',
   depot_declare: 'Dépôt déclaré par le vendeur',
@@ -159,6 +163,7 @@ export function libelleGroupe(f: string, dossiers: Fiche[]) {
     return dossiers.some((d) => !d.externe && d.etape === f) ? 'Réception / expertise' : etapesExternes.compter;
   if (f !== 'etiquette' && f !== 'attente') return null;
   const groupe = dossiers.filter((d) => d.etape === f);
+  if (groupe.some(portVendeur)) return f === 'etiquette' ? 'Demandes reçues' : 'Dépôt attendu';
   if (!groupe.some((d) => d.externe)) return null;
   if (groupe.every((d) => d.externe)) return etapesExternes[f];
   return f === 'etiquette' ? 'Demandes reçues' : 'Étiquettes créées';

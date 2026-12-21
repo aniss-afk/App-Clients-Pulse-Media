@@ -1,8 +1,8 @@
 import { useRef, useState } from 'react';
 import { Check, ChevronRight, Plus, Trash2 } from 'lucide-react';
 import { calcul, euros, type Fiche, type Ligne, type Equipe, type Operation, type Reglement, type Versions, type useTrade } from '../services/trade';
-import { contactPrealable, reponseVendeur, suiviManquant, verificationRequise } from '../services/traitementTrade';
-import { action, volumeDeclare } from '../services/tradeMesures';
+import { reponseVendeur, suiviManquant, verificationRequise } from '../services/traitementTrade';
+import { action, portVendeur, quantiteDeclaree, volumeDeclare } from '../services/tradeMesures';
 import { date, ecarts, expire, modes, statut } from './dossiersMetier';
 import { Regler } from './dossiersReglement';
 
@@ -41,12 +41,14 @@ export function Traitement({ d, equipe, trade, examens, saisies, bloque, execute
   const { lignes, reference, motif } = saisie;
   const [confirmer, demander] = useState<{ operation: Operation; libelle: string } | null>(null);
   const [video, filmer] = useState(false);
-  const [contacte, confirmerContact] = useState(false);
   const [revoir, modifier] = useState(false);
   const [revisionLignes, renumeroter] = useState(0);
   const validation = useRef<HTMLDivElement>(null);
   const e = d.etape;
-  const appeler = contactPrealable(d);
+  const quantite = quantiteDeclaree(d);
+  const suivis = d.colis?.length ? d.colis : Object.entries(d.envoi)
+    .filter(([cle, valeur]) => /^aller(?:_\d+)?$/.test(cle) && typeof valeur === 'string')
+    .map(([cle, suivi]) => ({ rang: Number(cle.split('_')[1] ?? 1), nombre: undefined, suivi }));
   const reponse = reponseVendeur(d);
   const decision = action(d, 'decision');
   const montant = d.offre ? calcul(d.offre.lignes) : null;
@@ -100,7 +102,7 @@ export function Traitement({ d, equipe, trade, examens, saisies, bloque, execute
       {bouton(
         texte + (reference.trim() ? ' · ' + reference.trim() : ''),
         { action: type, suivi: reference.trim() },
-        valide(reference) && (!appeler || contacte),
+        valide(reference),
       )}
     </>
   );
@@ -117,10 +119,10 @@ export function Traitement({ d, equipe, trade, examens, saisies, bloque, execute
       </dl>
       <div className="df-stats">
         <div>
-          {d.externe ? 'Volume déclaré' : 'Déclarées'}
-          <b>{d.externe ? volumeDeclare(d) : d.details.nombre}</b>
+          {montant && quantite != null ? 'Déclarées' : 'Lot déclaré'}
+          <b>{montant && quantite != null ? quantite : volumeDeclare(d)}</b>
         </div>
-        {montant ? (
+        {montant && (
           <>
             <div>
               Comptées<b>{d.offre!.lignes.reduce((n, x) => n + x.nombre, 0)}</b>
@@ -129,8 +131,11 @@ export function Traitement({ d, equipe, trade, examens, saisies, bloque, execute
               Retenues<b>{montant.reprises}</b>
             </div>
           </>
-        ) : null}
+        )}
       </div>
+      {montant && d.details.nb_ex != null && d.details.nb_ar != null && (
+        <p>Déclaration initiale · {volumeDeclare(d)}</p>
+      )}
       {montant && (
         <>
           <details>
@@ -193,29 +198,32 @@ export function Traitement({ d, equipe, trade, examens, saisies, bloque, execute
         </div>
       ) : (
         <>
-          {e === 'etiquette' && (
+          {e === 'etiquette' && (d.details.source === 'direct' ? (
+            <p>{portVendeur(d) ? 'Fiche de reprise' : 'Documents d’envoi'} en préparation automatique.</p>
+          ) : (
             <>
               <p>Renseignez le suivi de l’étiquette déjà créée. Cette opération n’achète aucune étiquette.</p>
-              {appeler && (
-                <label className="df-check">
-                  <input type="checkbox" checked={contacte} onChange={(ev) => confirmerContact(ev.target.checked)} />
-                  Vendeur contacté avant l’envoi de l’étiquette
-                </label>
-              )}
               {suivi('etiquette', 'Enregistrer l’étiquette')}
             </>
+          ))}
+          {portVendeur(d) && (e === 'attente' || e === 'etiquette') && (
+            <p>Envoi à la charge du vendeur. Aucune étiquette prépayée.</p>
           )}
           {suiviManquant(d) && suivi('suivi', 'Compléter le suivi')}
-          {['attente', 'transit'].includes(e) && d.envoi.aller && (
-            <p>Suivi du colis · {d.envoi.aller}</p>
-          )}
+          {['attente', 'transit'].includes(e) && suivis.map(({ rang, nombre, suivi }) => (
+            <p key={rang}>
+              {suivis.length > 1 ? 'Colis ' + rang : 'Suivi du colis'}
+              {suivis.length > 1 && nombre ? ' · ' + nombre.toLocaleString('fr-FR') + (nombre > 1 ? ' cartes' : ' carte') : ''}
+              {' · '}{suivi}
+            </p>
+          ))}
           {e === 'attente' && (
             <>
               <p>
                 {d.depotDeclare
-                  ? 'Le vendeur déclare avoir déposé le colis. Vérifiez le suivi du transporteur.'
+                  ? suivis.length > 1 ? 'Le vendeur déclare avoir déposé tous les colis. Vérifiez chaque suivi.' : 'Le vendeur déclare avoir déposé le colis. Vérifiez le suivi du transporteur.'
                   : d.etiquetteRecue
-                    ? 'Le vendeur a confirmé la réception de son étiquette.'
+                    ? suivis.length > 1 ? 'Le vendeur a reçu les étiquettes.' : 'Le vendeur a confirmé la réception de son étiquette.'
                     : 'Dépôt non confirmé.'}
               </p>
               {bouton('Confirmer le dépôt vérifié', { action: 'depot' }, !suiviManquant(d))}
@@ -223,7 +231,7 @@ export function Traitement({ d, equipe, trade, examens, saisies, bloque, execute
           )}
           {['attente', 'transit'].includes(e) && (
             <details>
-              <summary>Enregistrer la réception</summary>
+              <summary>{suivis.length > 1 ? 'Enregistrer la réception de tous les colis' : 'Enregistrer la réception'}</summary>
               <div className="df-box">
                 {bouton('Colis reçu avec fiche', { action: 'reception', fiche: true })}
                 {bouton('Colis reçu sans fiche', { action: 'reception', fiche: false })}

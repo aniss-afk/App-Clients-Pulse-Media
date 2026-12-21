@@ -22,7 +22,7 @@ import {
   UserSquare,
   Wallet,
 } from 'lucide-react';
-import { dossiersDuMode, etapesExternes, nomCanal, volumeDeclare } from '../services/tradeMesures';
+import { dossiersDuMode, etapesExternes, nomCanal, portVendeur, volumeDeclare } from '../services/tradeMesures';
 import { reponseVendeur, suiviManquant } from '../services/traitementTrade';
 import { Titre } from '../ui/qg';
 import { actionReglement, noms, useTrade, type Equipe, type Fiche, type Operation, type Etape, type Reglement, type Versions } from '../services/trade';
@@ -77,7 +77,9 @@ const sourceDe = (d: Fiche) => (d.canal?.trim() ? nomCanal(d.canal) : 'Non ident
 function Suivi({ d }: { d: Fiche }) {
   const ref = useRef<HTMLOListElement>(null);
   const retour = d.etape === 'retour' || d.etape === 'renvoye';
-  const sequence = d.externe ? parcoursExterne : parcours;
+  const sequence = portVendeur(d)
+    ? [['Fiche', ClipboardCheck, ['etiquette']] as const, ...parcours.slice(1)]
+    : d.externe ? parcoursExterne : parcours;
   const etapes = retour
     ? [
         ...sequence.filter(([titre, , codes]) =>
@@ -195,7 +197,7 @@ function Tableau({ equipe, trade }: { equipe: Equipe; trade: ReturnType<typeof u
     }
     return (
       !terme ||
-      normaliser([x.id, x.nom, x.contact, statut(x), x.externe ? x.lot : '', ...Object.values(x.envoi)].join(' ')).includes(terme)
+      normaliser([x.id, x.nom, x.contact, statut(x), volumeDeclare(x), ...Object.values(x.envoi)].join(' ')).includes(terme)
     );
   });
   if (file) lignes.sort((a, b) => Date.parse(depuis(a)) - Date.parse(depuis(b)));
@@ -377,7 +379,7 @@ function Tableau({ equipe, trade }: { equipe: Equipe; trade: ReturnType<typeof u
                   >
                     {groupes.map((k) => (
                       <option key={k} value={k}>
-                        {uniquementMake && k in etapesExternes
+                        {uniquementMake && !ds.some(portVendeur) && k in etapesExternes
                           ? etapesExternes[k as keyof typeof etapesExternes]
                           : libelleFiltre(k, ds)}
                       </option>
@@ -427,7 +429,7 @@ function Tableau({ equipe, trade }: { equipe: Equipe; trade: ReturnType<typeof u
                     <span>
                       <b>{x.nom}</b>
                       <small>{file ? priorite(x) : statut(x)}</small>
-                      {x.externe && <small>{volumeDeclare(x)}</small>}
+                      <small>{volumeDeclare(x)}</small>
                       <small>{x.id}</small>
                     </span>
                     {file ? (
@@ -651,7 +653,7 @@ function Details({
           />
         </label>
         <small>
-          L’envoi et son suivi se font dans votre messagerie. Aucun e-mail ne part automatiquement.
+          Cet e-mail est un brouillon. Envoyez-le depuis votre messagerie.
         </small>
         {message.trim() && /^[^\s@?&#:%,;]+@[^\s@?&#:%,;]+$/.test(d.contact) && (
           <a
@@ -674,9 +676,9 @@ function Details({
     return (
       <div className="df-pane">
         <h3>Suivi du colis</h3>
-        {Object.entries(d.envoi).map(([k, val]) => (
+        {Object.entries(d.envoi).filter(([, val]) => typeof val === 'string').map(([k, val]) => (
           <div key={k}>
-            <small>{libelles[k] || 'Suivi'}</small>
+            <small>{/^aller_\d+$/.test(k) ? 'Envoi initial · colis ' + k.split('_')[1] : libelles[k] || 'Suivi'}</small>
             <Copier texte={val} />
           </div>
         ))}
@@ -699,6 +701,8 @@ function Details({
               <span>
                 {h.action === 'decision' && d.choix
                   ? reponseVendeur(d)
+                  : h.action === 'etiquette' && portVendeur(d)
+                  ? 'Fiche de reprise prête'
                   : d.externe && h.action === 'etiquette'
                   ? etapesExternes.attente
                   : evenements[h.action] || noms[h.etat as Etape] || 'Mise à jour'}

@@ -48,6 +48,8 @@ import {
   plageTrade,
   reglement,
   valeurCanal,
+  portVendeur,
+  totauxDeclares,
   volumeDeclare,
   volumesExternes,
   type Indicateur,
@@ -286,7 +288,11 @@ function Parcours({ f }: { f: Fiche }) {
   const retour = f.etape === 'retour' || ecarts(f);
   const sequence = [
     ...(f.externe ? [['Demande', ClipboardCheck, true] as const] : []),
-    ['Étiquette', Ticket, !!(f.envoi.aller || action(f, 'etiquette') || (f.externe && f.etape !== 'etiquette'))],
+    [
+      portVendeur(f) ? 'Fiche' : 'Étiquette',
+      portVendeur(f) ? ClipboardCheck : Ticket,
+      !!(f.envoi.aller || action(f, 'etiquette') || action(f, 'fiche_prete') || (f.externe && f.etape !== 'etiquette')),
+    ],
     ['Colis envoyé', Truck, !!(action(f, 'depot') || estRecu(f))],
     ['Colis reçu', PackageCheck, !!estRecu(f)],
     ['Expertise', ScanLine, !!f.offre],
@@ -391,7 +397,7 @@ function EnCours({ liste, plage }: { liste: Fiche[]; plage: PlageTrade }) {
               </label>
               <small>
                 {d.id} · {dateCourte(jourLocal(d.cree))} à {heureLocale(d.cree)} · {statut(d)} ·{' '}
-                {volumeDeclare(d)}{!d.externe && ' déclarées'}
+                {volumeDeclare(d)}
               </small>
             </div>
             <div className="px-nav">
@@ -692,6 +698,7 @@ function Evolution({ pub, demandes }: { pub: Publicite; demandes: Fiche[] }) {
 }
 function Etapes({ demandes }: { demandes: Fiche[] }) {
   const volumes = volumesExternes(demandes);
+  const declares = totauxDeclares(demandes);
   const lignes: [string, number][] = [
     ['Leads', demandes.length],
     ['Colis envoyés', demandes.filter((d) => action(d, 'depot') || estRecu(d)).length],
@@ -724,9 +731,12 @@ function Etapes({ demandes }: { demandes: Fiche[] }) {
         {nombre(demandes.filter(actif).length)} en cours ·{' '}
         {nombre(demandes.filter((f) => f.choix === 'refus').length)} refus
       </small>
+      {declares.lots > 0 && (
+        <p className="text-sm">{nombre(declares.cartes)} carte{declares.cartes > 1 ? 's déclarées' : ' déclarée'} sur {nombre(declares.lots)} lot{declares.lots > 1 ? 's' : ''}</p>
+      )}
       {volumes.size > 0 && (
         <details>
-          <summary className="cursor-pointer text-sm">Volumes déclarés via Make</summary>
+          <summary className="cursor-pointer text-sm">Anciens lots sans quantité exacte</summary>
           <dl className="mt-2 text-sm">
             {[...volumes].map(([lot, n]) => (
               <div key={lot} className="flex flex-wrap justify-between gap-2">
