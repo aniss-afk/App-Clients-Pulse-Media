@@ -8,7 +8,6 @@ import {
   ChevronLeft,
   ChevronRight,
   ClipboardCheck,
-  Copy,
   FileCheck2,
   History,
   Mail,
@@ -22,7 +21,7 @@ import {
   UserSquare,
   Wallet,
 } from 'lucide-react';
-import { dossiersDuMode, etapesExternes, nomCanal, portVendeur, statutEtiquette, volumeDeclare } from '../services/tradeMesures';
+import { dossiersDuMode, etapesExternes, lotEnCours, lotSuivi, nomCanal, portVendeur, statutEtiquette, volumeDeclare } from '../services/tradeMesures';
 import { reponseVendeur, suiviManquant } from '../services/traitementTrade';
 import { Titre } from '../ui/qg';
 import { actionReglement, noms, useTrade, type Equipe, type Fiche, type Operation, type Etape, type Reglement, type Versions } from '../services/trade';
@@ -45,6 +44,7 @@ import {
   traiter,
 } from './dossiersMetier';
 import { Traitement, type Saisies } from './dossiersTraitement';
+import { Copier, SuiviColis } from './dossiersColis';
 import './dossiers.css';
 
 const onglets = [
@@ -77,6 +77,10 @@ const sourceDe = (d: Fiche) => (d.canal?.trim() ? nomCanal(d.canal) : 'Non ident
 function Suivi({ d }: { d: Fiche }) {
   const ref = useRef<HTMLOListElement>(null);
   const retour = d.etape === 'retour' || d.etape === 'renvoye';
+  const lot = lotEnCours(d);
+  const etapeActive = lot
+    ? lot.complet ? 'Livré' : d.etape === 'attente' ? 'Dépôt ' + (lot.livres + lot.transit) + '/' + lot.total : 'Transit'
+    : undefined;
   const sequence = portVendeur(d)
     ? [['Fiche', ClipboardCheck, ['etiquette']] as const, ...parcours.slice(1)]
     : d.externe ? parcoursExterne : parcours;
@@ -120,7 +124,7 @@ function Suivi({ d }: { d: Fiche }) {
                 </i>
               )}
             </div>
-            <span>{i === index ? statutEtiquette(d) ?? titre : titre}</span>
+            <span>{i === index ? statutEtiquette(d) ?? etapeActive ?? titre : titre}</span>
           </li>
         );
       })}
@@ -167,7 +171,9 @@ function Tableau({ equipe, trade }: { equipe: Equipe; trade: ReturnType<typeof u
   const [mobile, deplier] = useState(!!parId);
   const [q, chercher] = useState('');
   const [page, tourner] = useState(0);
-  const [tab, onglet] = useState<Onglet>(filtre === 'relance' ? 'mail' : 'action');
+  const [tab, onglet] = useState<Onglet>(
+    parId && p.get('onglet') === 'colis' ? 'colis' : filtre === 'relance' ? 'mail' : 'action',
+  );
   const [attenteEnvoi, patienter] = useState(false);
   const [message, notifier] = useState('');
   const [erreur, signaler] = useState('');
@@ -197,7 +203,7 @@ function Tableau({ equipe, trade }: { equipe: Equipe; trade: ReturnType<typeof u
     }
     return (
       !terme ||
-      normaliser([x.id, x.nom, x.contact, statut(x), volumeDeclare(x), ...Object.values(x.envoi)].join(' ')).includes(terme)
+      normaliser([x.id, x.nom, x.contact, statut(x), volumeDeclare(x), ...Object.values(x.envoi), ...(x.colis ?? []).map(c => c.suivi)].join(' ')).includes(terme)
     );
   });
   if (file) lignes.sort((a, b) => Date.parse(depuis(a)) - Date.parse(depuis(b)));
@@ -535,6 +541,7 @@ function Tableau({ equipe, trade }: { equipe: Equipe; trade: ReturnType<typeof u
                   bloque={bloque}
                   executer={executer}
                   ecrire={() => ouvrir(d, 'mail')}
+                  voirColis={() => ouvrir(d, 'colis')}
                 />
               ) : (
                 <Details
@@ -566,27 +573,6 @@ function Tableau({ equipe, trade }: { equipe: Equipe; trade: ReturnType<typeof u
         </div>
       )}
     </div>
-  );
-}
-
-function Copier({ texte }: { texte: string }) {
-  const [etat, modifier] = useState('');
-  return (
-    <button
-      className="df-text"
-      aria-label={'Copier ' + texte}
-      onClick={async () => {
-        try {
-          await navigator.clipboard.writeText(texte);
-          modifier('Copié');
-        } catch {
-          modifier('Copie indisponible');
-        }
-        window.setTimeout(() => modifier(''), 1800);
-      }}
-    >
-      {texte} {etat || <Copy size={14} />}
-    </button>
   );
 }
 
@@ -672,26 +658,31 @@ function Details({
         )}
       </div>
     );
-  if (tab === 'colis')
+  if (tab === 'colis') {
+    const lot = lotSuivi(d);
     return (
       <div className="df-pane">
-        <h3>Suivi du colis</h3>
+        <h3>{lot ? 'Suivi des colis' : 'Suivi du colis'}</h3>
+        {lot && <SuiviColis lot={lot} d={d} />}
         {statutEtiquette(d) && <p>Ne pas utiliser cette étiquette. Le numéro reste disponible pour vérification.</p>}
-        {Object.entries(d.envoi).filter(([, val]) => typeof val === 'string').map(([k, val]) => (
+        {Object.entries(d.envoi).filter(([k, val]) =>
+          typeof val === 'string' && !(lot && (/^aller(?:_\d+)?$/.test(k) || k === 'transport')),
+        ).map(([k, val]) => (
           <div key={k}>
             <small>{/^aller_\d+$/.test(k) ? 'Envoi initial · colis ' + k.split('_')[1] : libelles[k] || 'Suivi'}</small>
             <Copier texte={val} />
           </div>
         ))}
-        {!Object.keys(d.envoi).length && <p>Aucun numéro de suivi enregistré.</p>}
-        {d.etiquetteRecue && <p>Étiquette reçue · {date(d.etiquetteRecue)}</p>}
+        {!lot && !Object.keys(d.envoi).length && <p>Aucun numéro de suivi enregistré.</p>}
+        {d.etiquetteRecue && <p>{lot ? 'Étiquettes reçues' : 'Étiquette reçue'} · {date(d.etiquetteRecue)}</p>}
         {d.depotDeclare && <p>Dépôt déclaré par le vendeur · {date(d.depotDeclare)}</p>}
-        {d.recu && <p>Colis reçu · {date(d.recu)}</p>}
+        {d.recu && <p>{lot ? 'Lot reçu par l’équipe' : 'Colis reçu'} · {date(d.recu)}</p>}
         <button className="df-text" onClick={() => aller('action')}>
           {suiviManquant(d) ? 'Compléter le suivi' : 'Voir le traitement'} <ChevronRight size={15} />
         </button>
       </div>
     );
+  }
   return (
     <div className="df-pane">
       <h3>Journal du dossier</h3>

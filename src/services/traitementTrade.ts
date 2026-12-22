@@ -1,8 +1,9 @@
 import type { Fiche, Operation, Equipe, Piece } from './trade';
-import { portVendeur } from './tradeMesures';
+import { lotEnCours, portVendeur } from './tradeMesures';
 
 export function suiviManquant(d: Fiche) {
-  return d.externe === true && !portVendeur(d) && (d.etape === 'attente' || d.etape === 'transit') && !d.envoi.aller;
+  return d.externe === true && !portVendeur(d) && !d.colis?.length &&
+    (d.etape === 'attente' || d.etape === 'transit') && !d.envoi.aller;
 }
 
 export function reponseVendeur(d: Fiche) {
@@ -20,6 +21,14 @@ export const verificationRequise =
 // financières passent par la route dédiée, avec les versions vérifiées.
 export function verifierOperation(d: Fiche, op: Operation) {
   switch (op.action) {
+    case 'depot':
+      if (lotEnCours(d)) return 'Le transporteur confirme le dépôt de chaque colis.';
+      break;
+    case 'reception': {
+      const lot = lotEnCours(d);
+      if (lot && !lot.complet) return 'Attendez la livraison de tous les colis avant de confirmer la réception.';
+      break;
+    }
     case 'controle':
     case 'virement':
     case 'credit':

@@ -1,5 +1,5 @@
 import { noms, type Fiche, type Etape } from '../services/trade';
-import { etapesExternes, portVendeur, statutEtiquette, statutExterne } from '../services/tradeMesures';
+import { etapesExternes, lotEnCours, portVendeur, statutEtiquette, statutExterne } from '../services/tradeMesures';
 import { reponseVendeur, suiviManquant } from '../services/traitementTrade';
 
 const fr = new Intl.DateTimeFormat('fr-FR', {
@@ -27,20 +27,25 @@ export function attente(d: Fiche) {
   const h = heures(d);
   return h >= 48 ? Math.floor(h / 24) + ' j' : h ? h + ' h' : '< 1 h';
 }
-export const traiter = (d: Fiche) =>
-  ecarts(d) ||
-  suiviManquant(d) ||
-  !!(d.etape === 'attente' && d.depotDeclare) ||
-  (d.etape === 'etiquette' && d.details.source !== 'direct') ||
-  ['compter', 'publier', 'retour'].includes(d.etape);
+export function traiter(d: Fiche) {
+  const lot = lotEnCours(d);
+  if (lot) return lot.complet || lot.anomalies > 0;
+  return ecarts(d) ||
+    suiviManquant(d) ||
+    !!(d.etape === 'attente' && d.depotDeclare) ||
+    (d.etape === 'etiquette' && d.details.source !== 'direct') ||
+    ['compter', 'publier', 'retour'].includes(d.etape);
+}
 export const relancer = (d: Fiche) =>
   !d.test && !!d.contact &&
   !expire(d) &&
-  ((d.etape === 'attente' && !d.etatEtiquette && !d.depotDeclare && !suiviManquant(d) && heures(d) >= 48) ||
+  ((d.etape === 'attente' && !lotEnCours(d) && !d.etatEtiquette && !d.depotDeclare && !suiviManquant(d) && heures(d) >= 48) ||
     (['offre', 'fiche'].includes(d.etape) && heures(d) >= 24));
 export function statut(d: Fiche) {
   const etiquette = statutEtiquette(d);
   if (etiquette) return etiquette;
+  const lot = lotEnCours(d);
+  if (lot) return lot.etat;
   if (d.etape === 'attente' && d.depotDeclare) return 'Dépôt à vérifier';
   if (d.etape === 'attente' && d.etiquetteRecue) return 'Étiquette reçue';
   if (d.etape === 'etiquette' && d.details.source === 'direct') return 'Documents en préparation';
@@ -84,6 +89,7 @@ export const evenements: Record<string, string> = {
   etiquette_recue: 'Étiquette reçue par le vendeur',
   depot_declare: 'Dépôt déclaré par le vendeur',
   depot: 'Dépôt confirmé',
+  livraison_transporteur: 'Livraison signalée par le transporteur',
   reception: 'Colis reçu',
   fiche: 'Fiche reçue',
   comptage: 'Comptage enregistré',
@@ -171,6 +177,7 @@ export function libelleGroupe(f: string, dossiers: Fiche[]) {
     const libelle = statutEtiquette(groupe[0]);
     return libelle && groupe.every((d) => statutEtiquette(d) === libelle) ? libelle : 'Étiquettes et dépôts';
   }
+  if (groupe.some(lotEnCours)) return 'Dépôts en cours';
   if (groupe.some(portVendeur)) return f === 'etiquette' ? 'Demandes reçues' : 'Dépôt attendu';
   if (!groupe.some((d) => d.externe)) return null;
   if (groupe.every((d) => d.externe)) return etapesExternes[f];

@@ -1,5 +1,5 @@
 .df-main {
-  container-type: inline-size;
+  container: dossiers / inline-size;
   display: flex;
   flex-direction: column;
   gap: 20px;
@@ -429,7 +429,7 @@
   gap: 16px;
   justify-content: flex-end;
 }
-@container (max-width:759px) {
+@container dossiers (max-width:759px) {
   .df-grid {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -557,4 +557,54 @@
   .df-piece > div { flex-basis: 100%; }
   .df-reglement .df-text { font-size: 13px; }
   .df-reglement .df-check { min-height: 42px; }
+}
+
+.df-colis-bilan {
+  display: grid;
+  gap: 7px;
+}
+.df-colis-barre {
+  display: flex;
+  height: 5px;
+  overflow: hidden;
+  border-radius: 6px;
+  background: var(--line);
+}
+.df-colis-barre span:first-child { background: var(--ok); }
+.df-colis-barre span + span { background: var(--ink); }
+.df-colis-liste li {
+  border-top: 1px solid var(--line);
+  padding: 14px 0;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+.df-colis-liste li:last-child { border-bottom: 1px solid var(--line); }
+.df-colis-liste li > div + div {
+  text-align: right;
+  display: grid;
+  justify-items: end;
+  align-content: start;
+}
+.df-colis-liste li > div + div b {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+.df-colis-liste [data-etat="livre"] b svg { color: var(--ok); }
+.df-colis-liste :is([data-etat="annule"], [data-etat="inconnu"]) b svg { color: var(--warn); }
+.df-colis-liste .df-text { min-height: 28px; color: var(--ink-2); }
+@container fiche (max-width: 450px) {
+  .df-colis-liste li {
+    font-size: 13px;
+    grid-template-columns: 1fr;
+    gap: 4px;
+  }
+  .df-colis-liste li > div + div {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 4px 10px;
+    flex-wrap: wrap;
+  }
 }
