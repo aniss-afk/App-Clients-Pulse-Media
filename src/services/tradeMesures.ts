@@ -14,13 +14,35 @@ export function volumeValide(f: Fiche) {
     (exact || f.details.nombre === null) && (f.details.volume == null || typeof f.details.volume === 'string');
 }
 export function volumeDeclare(f: Fiche) {
-  if (f.externe) return f.lot;
+  if (f.externe || (f.details.nb_ex != null && f.details.nb_ar != null && f.lot)) return f.lot;
   return f.details.nombre == null ? 'Volume inconnu' : f.details.nombre.toLocaleString('fr-FR') + ' cartes';
+}
+export function quantiteDeclaree(f: Fiche) {
+  // Les anciens formulaires externes ont parfois enregistré le bas d’une tranche.
+  if (f.externe && f.details.volume && f.details.nb_ex == null && f.nombreDeclare == null) return null;
+  const n = f.nombreDeclare ?? f.details.nombre;
+  return n != null && Number.isSafeInteger(n) && n > 0 ? n : null;
+}
+export function portVendeur(f: Fiche) {
+  const n = quantiteDeclaree(f);
+  return n != null && n < 20;
+}
+
+// Les tranches historiques ne peuvent pas être additionnées aux quantités déclarées.
+export function totauxDeclares(demandes: Fiche[]) {
+  let lots = 0, cartes = 0;
+  for (const f of dossiersDuMode(demandes)) {
+    const n = quantiteDeclaree(f);
+    if (n == null) continue;
+    lots++;
+    cartes += n;
+  }
+  return { lots, cartes };
 }
 export function volumesExternes(demandes: Fiche[]) {
   const volumes = new Map<string, number>();
   for (const f of dossiersDuMode(demandes)) {
-    if (f.externe) volumes.set(f.lot, (volumes.get(f.lot) ?? 0) + 1);
+    if (f.externe && quantiteDeclaree(f) == null) volumes.set(f.lot, (volumes.get(f.lot) ?? 0) + 1);
   }
   return volumes;
 }
@@ -31,6 +53,7 @@ export const etapesExternes = {
   compter: 'Colis reçu',
 } as const;
 export function statutExterne(f: Fiche) {
+  if (f.externe && f.etape === 'attente' && portVendeur(f)) return 'Fiche prête';
   if (f.externe) return etapesExternes[f.etape as keyof typeof etapesExternes];
 }
 
@@ -89,7 +112,7 @@ export function etatExpedition(f: Fiche) {
   if (f.externe && f.etape === 'etiquette') return null;
   if (f.externe && f.etape === 'attente' && !f.depotDeclare && !f.etiquetteRecue) {
     const date = action(f, 'etiquette') ?? f.historique?.find((h) => h.etat === 'attente')?.date;
-    return { date: date ?? f.modifie, etat: etapesExternes.attente, suivi: f.envoi.aller };
+    return { date: date ?? f.modifie, etat: portVendeur(f) ? 'Dépôt attendu' : etapesExternes.attente, suivi: f.envoi.aller };
   }
   const derniers: [string | undefined, string, string | undefined][] = [
     [action(f, 'ecarts'), 'Écarts expédiés', f.envoi.ecarts],
@@ -98,7 +121,7 @@ export function etatExpedition(f: Fiche) {
     [action(f, 'depot'), 'En transit', f.envoi.aller],
     [f.depotDeclare ?? undefined, 'Dépôt déclaré', f.envoi.aller],
     [f.etiquetteRecue ?? undefined, 'Étiquette reçue', f.envoi.aller],
-    [action(f, 'etiquette'), 'Dépôt attendu', f.envoi.aller],
+    [action(f, 'etiquette') ?? action(f, 'fiche_prete'), 'Dépôt attendu', f.envoi.aller],
   ];
   for (const [date, etat, suivi] of derniers) if (date) return { date, etat, suivi };
   return null;

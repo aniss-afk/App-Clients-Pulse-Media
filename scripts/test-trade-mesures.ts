@@ -9,6 +9,8 @@ import {
   bilanLots,
   etatExpedition,
   statutExterne,
+  portVendeur,
+  totauxDeclares,
   volumeDeclare,
   volumesExternes,
   volumeValide,
@@ -17,7 +19,7 @@ import type { Groupe, Jour } from '../src/services/portefeuille';
 import type { Fiche, Equipe, Piece } from '../src/services/trade';
 import { accesRachats, urlEquipe } from '../src/services/rachats';
 import {
-  peutExaminer, piecesRequises, referenceValide, contactPrealable, reponseVendeur, suiviManquant, verifierOperation, verificationRequise,
+  peutExaminer, piecesRequises, referenceValide, reponseVendeur, suiviManquant, verifierOperation, verificationRequise,
 } from '../src/services/traitementTrade';
 
 test('Dossiers exige le bon titulaire, les deux options et le service Pulse de production', () => {
@@ -165,6 +167,31 @@ test('Les fourchettes Make comptent des dossiers, sans conversion en quantité d
   assert.equal(bilanLots([{ ...grand, etape: 'regle' }]).cartes, null);
 });
 
+test('Les quantités déclarées restent distinctes des tranches et du comptage après réception', () => {
+  const lot = {
+    ...externe, lot: '48 cartes · 3 EX · 45 AR',
+    details: { ...externe.details, nombre: 48, nb_ex: 3, nb_ar: 45, nb_autres: 0 },
+  };
+  const natif = { ...lot, externe: false };
+  const grand = { ...lot, lot: '501 cartes · 501 EX', details: { ...lot.details, nb_ex: 501, nb_ar: 0, nombre: 501 } };
+  const dossiers = [lot, natif, grand, externe, { ...grand, test: true }];
+  assert.equal(volumeDeclare(lot), lot.lot);
+  assert.equal(volumeDeclare(natif), lot.lot);
+  assert.deepEqual(totauxDeclares(dossiers), { cartes: 597, lots: 3 });
+  assert.deepEqual([...volumesExternes(dossiers)], [[externe.lot, 1]]);
+  assert.equal(bilanLots(dossiers).cartes, 0);
+  assert.equal(verifierOperation(grand, { action: 'etiquette', suivi: 'SUIVI-501' }), undefined);
+  const petit = { ...natif, etape: 'attente' as const, details: { ...natif.details, nombre: 19, nb_ex: 0, nb_ar: 19 },
+    historique: [{ action: 'fiche_prete', etat: 'attente', date: reference }] };
+  assert.equal(etatExpedition(petit)?.etat, 'Dépôt attendu');
+  assert.equal(portVendeur(externe), false);
+  assert.deepEqual(totauxDeclares([{ ...externe, details: { ...externe.details, nombre: 20 } }]), { lots: 0, cartes: 0 });
+  assert.equal(suiviManquant({ ...lot, etape: 'attente', details: { ...lot.details, nombre: 10, nb_ex: 10, nb_ar: 0 } }), false);
+  assert(verifierOperation({ ...grand, details: { ...grand.details, source: 'direct' } }, { action: 'etiquette', suivi: 'SUIVI-501' }));
+  assert.equal(portVendeur({ ...natif, details: { ...natif.details, nombre: 19 } }), true);
+  assert.equal(portVendeur({ ...natif, details: { ...natif.details, nombre: 20 } }), false);
+});
+
 test('Une ancienne demande sans volume reste lisible et ne crée aucun faux colis', () => {
   const ancienne = { ...externe, lot: 'Volume non précisé', details: { ...externe.details, volume: null } };
   assert.equal(volumeValide(ancienne), true);
@@ -208,10 +235,6 @@ test('Le suivi manquant peut être complété avant réception sans remplacer un
   }
   assert(verifierOperation(externe, op));
   assert(verifierOperation({ ...externe, etape: 'compter' }, op));
-  assert.equal(contactPrealable({ ...externe, details: { ...externe.details, volume: '500+' } }), true);
-  assert.equal(contactPrealable({ ...externe, lot: 'Plus de 500 cartes' }), true);
-  assert.equal(contactPrealable({ ...externe, lot: '100 à 500 cartes' }), false);
-  assert.equal(contactPrealable({ ...externe, details: { ...externe.details, nombre: 501 } }), true);
 });
 
 test('La publication attend la vérification du vendeur et les opérations financières restent isolées', () => {

@@ -89,6 +89,8 @@ export function calcul(lignes: Ligne[]) {
 export type Fiche = Dossier & {
   uid: string;
   externe?: boolean;
+  nombreDeclare?: number;
+  colis?: { rang: number; nombre: number; poids_g: number; suivi: string }[];
   test?: boolean;
   lie?: boolean;
   canal?: string;
@@ -109,6 +111,10 @@ export type Fiche = Dossier & {
     ecart: string | null;
     mode: string;
     nombre: number | null;
+    source?: string;
+    nb_ex?: number;
+    nb_ar?: number;
+    nb_autres?: number;
     volume?: string | null;
   };
   contact: string;
