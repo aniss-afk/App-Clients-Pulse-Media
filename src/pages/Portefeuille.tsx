@@ -2,7 +2,7 @@ import { Approvisionnement } from './Approvisionnement';
 import { choixMarque, fenetreMarque, periodes } from './AccueilVue';
 import { useModules } from '../Modules';
 import { useMoi } from '../auth/Porte';
-import { dossiersActifs } from '../services/rachats';
+import { dossiersActifs, titulaireTradeOrCash } from '../services/rachats';
 import { useCallback, lazy, Suspense } from 'react';
 import { Link, Navigate, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { ArrowUpRight, ChevronDown, RefreshCw } from 'lucide-react';
@@ -13,13 +13,17 @@ import { GraphiqueDepenseCa } from '../ui/Graphique';
 import { euro, nombre } from '../lib';
 import { Bloc, Chiffres, Titre } from '../ui/qg';
 
-// Ces deux écrans ne sont chargés qu'après la réponse du portefeuille autorisé.
+// Ces écrans ne sont chargés qu'après la réponse du portefeuille autorisé.
+const Ensemble = lazy(() => import('./Ensemble').then(m => ({ default: m.Ensemble })));
 const Trade = lazy(() => import('./Trade').then(m => ({ default: m.Trade })));
 const Dossiers = lazy(() => import('./Dossiers').then(m => ({ default: m.Dossiers })));
 
 export function usePortefeuille() {
-  const { pathname } = useLocation();
+  const { pathname, search, hash } = useLocation();
+  const moi = useMoi();
   const { multimarque } = useModules();
+  const paire = multimarque && moi?.clientId === titulaireTradeOrCash;
+  const accueil = paire && pathname === '/' && !search && !hash;
   const secondaire = pathname.startsWith('/portefeuille/');
   const lire = useCallback(async () => {
     if (!multimarque) return false as const;
@@ -27,17 +31,24 @@ export function usePortefeuille() {
     if (error) throw new Error('Lecture indisponible');
     const groupe = data as Groupe | null;
     if (!groupe || !Array.isArray(groupe.marques) || groupe.marques.length !== 2) return false as const;
+    if (secondaire && !groupe.marques.every(m => Array.isArray(m?.jours))) throw new Error('Détail indisponible');
     return groupe;
   }, [secondaire, multimarque]);
   const { valeur, erreur, relire } = useReleve(lire);
-  return { groupe: erreur ? null : valeur, erreur, relire, secondaire };
+  const normaliser = (s: string) => (s ?? '').toLowerCase().replace(/[^a-z]/g, '');
+  const combine = !!(paire && valeur && !erreur &&
+    normaliser(valeur.marques[0].nom) === 'theluckyhand' &&
+    normaliser(valeur.marques[1].nom) === 'tradeorcash');
+  return { groupe: erreur ? null : valeur, erreur, relire, secondaire, combine, accueil };
 }
 
 // Seule la période traverse les espaces. Un identifiant de dossier ou un filtre
 // de la marque précédente ne doit pas suivre la navigation.
-export function parametrePeriode(search: string) {
+export function parametrePeriode(search: string, pageCombinee?: string) {
   const p = new URLSearchParams(search);
-  return p.has('vue') || p.has('periode') ? '?vue=' + choixMarque(p) : '';
+  if (p.has('vue') || p.has('periode')) return '?vue=' + choixMarque(p);
+  if (!pageCombinee) return '';
+  return pageCombinee === '/portefeuille/boutique/performance' ? '?vue=quatre' : '?vue=jour';
 }
 
 const debut = '/portefeuille/';
@@ -47,11 +58,11 @@ const prix = (n: number | null) => n === null ? '—' : euro(n);
 const quantite = (n: number | null) => n === null ? '—' : nombre(n);
 const heure = (iso: string) => new Date(iso).toLocaleString('fr-FR', { day:'numeric', month:'short', hour:'2-digit', minute:'2-digit', timeZone:'Europe/Paris' });
 
-export function ChoixMarque({ groupe }: { groupe: Groupe }) {
+export function ChoixMarque({ groupe, combine }: { groupe: Groupe; combine?: boolean }) {
   const navigate = useNavigate();
   const { pathname, search } = useLocation();
   const page = pathname.endsWith('/performance') ? 'performance' : '';
-  const periode = parametrePeriode(search);
+  const periode = parametrePeriode(search, combine ? pathname : undefined);
   const lien = (base: string) => base + (page ? (base === '/' ? '' : '/') + page : '') +
     periode;
   const active = scopes.slice(1).find(p => pathname.startsWith(p)) ?? '/';
@@ -81,9 +92,12 @@ export function Portefeuille({ etat }: { etat: ReturnType<typeof usePortefeuille
     if (dossiers && !dossiersActifs(moi?.clientId, droits))
       return <Navigate to={scopes[1]} replace/>;
     return <Suspense fallback={<p role="status">Chargement…</p>}>
-      {dossiers ? <Dossiers/> : <Trade groupe={groupe} relire={relire}/>}
+      {dossiers ? <Dossiers/> : <Trade groupe={groupe} relire={relire} combine={etat.combine}/>}
     </Suspense>;
   }
+  if (etat.combine) return <Suspense fallback={<p role="status">Chargement…</p>}>
+    <Ensemble groupe={groupe} relire={relire} detail={detail}/>
+  </Suspense>;
   const selection = groupe.marques;
   const choix = choixMarque(params);
   const { fin, jours:duree } = fenetreMarque(choix, groupe.date);

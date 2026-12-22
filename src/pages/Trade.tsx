@@ -125,7 +125,7 @@ function LecturePeriode({ fermer, avecDossiers }: { fermer: () => void; avecDoss
   );
 }
 
-export function Trade({ groupe, relire }: { groupe: Groupe; relire?: () => void }) {
+export function Trade({ groupe, relire, combine }: { groupe: Groupe; relire?: () => void; combine?: boolean }) {
   const { pathname } = useLocation();
   const [params, changer] = useSearchParams();
   const [aide, expliquer] = useState(false);
@@ -146,7 +146,8 @@ export function Trade({ groupe, relire }: { groupe: Groupe; relire?: () => void 
   const choisir = (choix: string) => changer({ periode: choix }, { replace: true });
   const infos = { plage: p, pub: publicite, demandes, trafic };
   const marque = groupe.marques[0];
-  const produits = prevoir(marque.produits ?? [], 30, 100).slice(0, 3);
+  // Pour la paire TLH / TOC, le stock des produits finis appartient à la vue commune.
+  const produits = combine ? [] : prevoir(marque.produits ?? [], 30, 100).slice(0, 3);
   const stock =
     detail || !produits.length ? null : (
       <Bloc
@@ -186,7 +187,7 @@ export function Trade({ groupe, relire }: { groupe: Groupe; relire?: () => void 
   return (
     <>
       <Titre
-        titre={detail ? 'Performances' : 'Vue d’ensemble'}
+        titre={detail ? 'Performances' : combine ? (configure ? 'Rachats' : 'Trafic') : 'Vue d’ensemble'}
         action={
           <div className="flex flex-wrap items-center gap-2">
             <label className="px-period">

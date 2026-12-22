@@ -1,0 +1,33 @@
+.duo {display:grid;grid-template-columns:minmax(0,1fr);gap:16px;container:duo / inline-size}
+.duo-paire {display:grid;gap:16px;grid-template-columns:repeat(2,minmax(0,1fr))}
+.duo-marque {display:flex;flex-direction:column;min-width:0;padding:20px 22px;gap:16px}
+.duo-marque h2 a,.duo-action,.duo-pied a,.duo-file b {display:flex;align-items:center;gap:6px}
+.duo-marque h2 a {font-size:19px;letter-spacing:-.02em;justify-content:space-between;font-weight:500}
+.duo-marque h2 svg,.duo-file svg {color:var(--ink-2)}
+.duo-chiffres {display:grid;gap:16px;grid-template-columns:repeat(2,minmax(0,1fr))}
+.duo-chiffres:empty {display:none}
+.duo-chiffres a {display:flex;flex-direction:column;gap:3px;min-width:0}
+.duo-chiffres span,.duo-marque p,.duo-file a,.duo-pied,.duo-action {color:var(--ink-2);font-size:14px}
+.duo-chiffres strong {font-weight:550;letter-spacing:-.03em;font-size:clamp(22px,2.4cqw,28px);line-height:1.15;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+.duo-chiffres small {color:var(--ink-2);font-size:12px}
+.duo-pied {display:flex;flex-wrap:wrap;gap:10px 24px;margin-top:auto;border-top:1px solid var(--line);padding-top:14px}
+.duo-action,.duo-pied a {font-weight:500;color:var(--ink)}
+.duo-file {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,178px),1fr));gap:16px 28px}
+.duo-file a {display:grid;grid-template-columns:1fr max-content;gap:8px;align-items:center}
+.duo-file b {font-weight:500;color:var(--ink);font-size:17px}
+.duo-piste {display:block;grid-column:1/-1;background:var(--line);height:5px;border-radius:20px}
+.duo-piste i {display:block;background:var(--ink);height:100%;border-radius:20px}
+.duo a:is(:hover,:focus-visible),.duo a:is(:hover,:focus-visible) svg {color:var(--red)}
+.duo a:is(:hover,:focus-visible) i {background:var(--red)}
+.duo td,.duo th {padding:8px}
+@container duo (max-width:680px) {
+  .duo-paire {grid-template-columns:minmax(0,1fr)}
+  .duo-marque {padding:18px}
+  .duo-pied {gap:10px 14px;font-size:13px}
+}
+@container duo (max-width:355px) {
+  .duo-chiffres {grid-template-columns:1fr;gap:12px}
+  .duo-chiffres a {display:grid;grid-template-columns:minmax(0,1fr) minmax(0,max-content);gap:3px 8px;align-items:center}
+  .duo-chiffres strong {font-size:19px;text-align:right}
+  .duo-chiffres small {grid-column:1/-1}
+}

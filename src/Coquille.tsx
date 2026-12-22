@@ -3,8 +3,8 @@ import { visible } from './services/modules';
 import { dossiersActifs } from './services/rachats';
 import { usePortefeuille, Portefeuille, ChoixMarque } from './pages/Portefeuille';
 import { createContext, useContext, useEffect } from 'react';
-import { NavLink, Outlet, useLocation } from 'react-router-dom';
-import { BarChart3, Settings2, Clapperboard, LayoutGrid, LogOut, FolderOpen, Users } from 'lucide-react';
+import { Link, Navigate, NavLink, Outlet, useLocation } from 'react-router-dom';
+import { ArrowLeft, BarChart3, Settings2, Clapperboard, LayoutGrid, LogOut, FolderOpen, Users } from 'lucide-react';
 import { DonneesProvider, useDonnees } from './donnees';
 import { deconnecter } from './auth/supabase';
 import { useMoi } from './auth/Porte';
@@ -32,19 +32,21 @@ function Menu() {
   const { pathname, search } = useLocation();
   const racine = pathname.replace(/\/(performance|dossiers)$/, '');
   const { creations, briefs, profils } = useDonnees();
-  const periode = parametrePeriode(search);
+  const periode = parametrePeriode(search, etat.combine ? pathname : undefined);
   const aValider = creations.filter((c) => c.statut === 'a_valider').length + briefs.filter((b) => b.statut === 'a_valider').length;
   const aTrancher = profils.filter((p) => p.etape === 'chez_client' && p.choix === null).length;
   const nom = moi?.marque ?? 'Mon espace';
   const droits = useModules();
-  const avecDossiers = racine === '/portefeuille/boutique' && dossiersActifs(moi?.clientId, droits);
+  const avecDossiers = (racine === '/portefeuille/boutique' || (etat.combine && racine === '/portefeuille/ensemble')) && dossiersActifs(moi?.clientId, droits);
+  const titreSecondaire = etat.combine && racine === '/portefeuille/boutique'
+    ? (avecDossiers ? 'Rachats' : 'Trafic') : 'Vue d’ensemble';
   const pages = etat.secondaire ? [
-    { vers: racine + periode, nom: 'Vue d’ensemble', Icone: LayoutGrid, n: 0, fin: true },
+    { vers: racine + periode, nom: titreSecondaire, Icone: LayoutGrid, n: 0, fin: true },
     { vers: racine + '/performance' + periode, nom: 'Performances', Icone: BarChart3, n: 0 },
     ...(avecDossiers
-      ? [{ vers: racine + '/dossiers' + periode, nom: 'Dossiers', Icone: FolderOpen, n: 0 }] : []),
+      ? [{ vers: '/portefeuille/boutique/dossiers' + periode, nom: 'Dossiers', Icone: FolderOpen, n: 0 }] : []),
   ] : [
-    { vers: '/' + periode, nom: 'Vue d’ensemble', Icone: LayoutGrid, n: 0, fin: true },
+    { vers: '/' + periode, nom: etat.combine ? 'Boutique' : 'Vue d’ensemble', Icone: LayoutGrid, n: 0, fin: true },
     { vers: '/performance' + periode, nom: 'Performances', Icone: BarChart3, n: 0 },
     { vers: '/creations', nom: 'Créations', Icone: Clapperboard, n: aValider },
     { vers: '/createurs', nom: 'Créateurs', Icone: Users, n: aTrancher },
@@ -57,12 +59,17 @@ function Menu() {
   return (
     <aside className="print:hidden flex min-w-0 flex-wrap items-center gap-1.5 rounded-card bg-inset p-2.5 md:sticky md:top-4 md:h-[calc(100svh-32px)] md:flex-col md:flex-nowrap md:items-stretch md:rounded-panel md:px-3 md:py-4">
       <div className="flex items-center gap-2 px-2.5 py-1 md:pb-3.5"><Logo />{!etat.secondaire && <Cloche className="md:ml-auto" />}</div>
-      {etat.groupe ? <ChoixMarque groupe={etat.groupe} /> : etat.secondaire ? <span className="px-3">Mes marques</span> : (
+      {etat.groupe ? <ChoixMarque groupe={etat.groupe} combine={etat.combine} /> : etat.secondaire ? <span className="px-3">Mes marques</span> : (
         <div className="ml-auto flex items-center gap-2.5 rounded-box border border-line bg-paper px-3 py-2 font-medium md:ml-0 md:mb-2.5">
         <span className="grid h-[26px] w-[26px] flex-none place-items-center rounded-lg bg-ink text-xs font-bold text-paper">{nom.slice(0, 2).toUpperCase()}</span>
         <span className="truncate">{nom}</span>
       </div>
       )}
+      {etat.combine && racine !== '/portefeuille/ensemble' &&
+        <Link to={'/portefeuille/ensemble' + periode}
+          className="flex w-full items-center gap-2 rounded-box px-3 py-1.5 text-sm text-ink-muted hover:text-ink md:mb-1">
+          <ArrowLeft size={15} aria-hidden/>Les deux marques
+        </Link>}
       <nav aria-label="Pages" className={cn('flex w-full gap-1 overflow-x-auto md:min-h-0 md:flex-col md:overflow-y-auto',
         avecDossiers && 'max-md:grid max-md:grid-cols-[1.3fr_1.25fr_1fr_40px]')}>
         {pages.map((p) => (
@@ -104,12 +111,14 @@ function EspaceConnecte() {
     if (hash === '#documents') document.getElementById('documents')?.scrollIntoView();
     else window.scrollTo(0,0);
   }, [pathname, hash]);
+  if (etat.accueil && etat.combine) return <Navigate to="/portefeuille/ensemble" replace/>;
+  if (etat.accueil && etat.groupe == null && !etat.erreur) return <p role="status" className="p-5">Chargement…</p>;
   return (
     <Espace.Provider value={etat}><DonneesProvider>
       <div className="grid min-h-screen grid-cols-[minmax(0,1fr)] content-start gap-3 bg-paper p-2 sm:gap-4 sm:p-4 text-ink md:grid-cols-[232px_minmax(0,1fr)]">
         <Menu />
         <main className="flex min-w-0 flex-col gap-4 rounded-panel bg-inset p-4 sm:p-6 lg:p-7">
-          {etat.secondaire ? <Portefeuille etat={etat} /> : <Outlet />}
+          {etat.secondaire ? <Portefeuille etat={etat} /> : <Outlet context={{ combine: etat.combine }} />}
         </main>
       </div>
     </DonneesProvider></Espace.Provider>
