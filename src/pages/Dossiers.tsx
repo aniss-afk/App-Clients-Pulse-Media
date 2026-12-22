@@ -23,7 +23,7 @@ import {
   UserSquare,
   Wallet,
 } from 'lucide-react';
-import { action, dossiersDuMode, etapesExternes, lotEnCours, lotSuivi, nomCanal, pointTransport, portVendeur, statutEtiquette, volumeDeclare } from '../services/tradeMesures';
+import { action, dossiersDuMode, etatColis, etatsColis, type EtatColis, etapesExternes, lotEnCours, lotSuivi, nomCanal, pointTransport, portVendeur, statutEtiquette, volumeDeclare } from '../services/tradeMesures';
 import { reponseVendeur, suiviManquant } from '../services/traitementTrade';
 import { Titre } from '../ui/qg';
 import { actionReglement, noms, useTrade, type Equipe, type Fiche, type Operation, type Etape, type Reglement, type Versions } from '../services/trade';
@@ -172,8 +172,15 @@ export function Dossiers() {
 
 function Tableau({ equipe, trade }: { equipe: Equipe; trade: ReturnType<typeof useTrade> }) {
   const [p] = useSearchParams();
-  const [tests, modeTests] = useState(p.get('tests') === '1');
-  const ds = dossiersDuMode(equipe.dossiers, tests);
+  const [suivi, choisirSuivi] = useState<EtatColis | 'tous'>('tous');
+  const ds = useMemo(() => dossiersDuMode(equipe.dossiers), [equipe.dossiers]);
+  // Plusieurs envois du même jour conservent leurs références et leurs propres actions.
+  const repetitions = useMemo(() => {
+    const dates = new Map<string, number>();
+    const cle = (x: Fiche) => x.contact.trim().toLowerCase() + '|' + jour(x.cree);
+    for (const x of ds) if (x.contact.trim()) dates.set(cle(x), (dates.get(cle(x)) ?? 0) + 1);
+    return new Set(ds.filter(x => (dates.get(cle(x)) || 0) > 1).map(x => x.uid));
+  }, [ds]);
   const id = p.get('id');
   const parId = ds.find((x) => x.uid === id || x.id === id);
   const initial = (p.get('filtre') || '').slice(0, 200);
@@ -194,6 +201,7 @@ function Tableau({ equipe, trade }: { equipe: Equipe; trade: ReturnType<typeof u
   const [message, notifier] = useState('');
   const [erreur, signaler] = useState('');
   const panneau = useRef<HTMLDivElement>(null);
+  const filtresColis = useRef<HTMLElement>(null);
   const verrou = useRef(false);
   const saisies = useRef<Saisies>(new Map());
   const sur = p.get('sur') || 'cree',
@@ -202,7 +210,7 @@ function Tableau({ equipe, trade }: { equipe: Equipe; trade: ReturnType<typeof u
   const terme = normaliser(q);
   const file = filtre === 'actions' || filtre === 'relance';
   const enAttente = (x: Fiche) => traiter(x) || !!actionReglement(equipe, x);
-  const lignes = ds.filter((x) => {
+  const selectionFiltree = ds.filter((x) => {
     if (!(filtre === 'actions' ? enAttente(x) : dansFiltre(x, filtre)) || (canal && canal !== sourceDe(x))) return false;
     if (dates) {
       const quand = jour(
@@ -221,6 +229,12 @@ function Tableau({ equipe, trade }: { equipe: Equipe; trade: ReturnType<typeof u
       normaliser([x.id, x.nom, x.contact, x.details.tel, statut(x), etatVisible(x), volumeDeclare(x), ...Object.values(x.envoi), ...(x.colis ?? []).map(c => c.suivi)].join(' ')).includes(terme)
     );
   });
+  const compteurs = new Map<EtatColis, number>();
+  for (const x of selectionFiltree) {
+    const etat = etatColis(x);
+    compteurs.set(etat, (compteurs.get(etat) ?? 0) + 1);
+  }
+  const lignes = suivi === 'tous' ? selectionFiltree : selectionFiltree.filter(x => etatColis(x) === suivi);
   if (file) lignes.sort((a, b) => Date.parse(depuis(a)) - Date.parse(depuis(b)));
   if (filtre === 'recents') lignes.sort((a, b) => Date.parse(b.cree) - Date.parse(a.cree));
   const pages = Math.max(1, Math.ceil(lignes.length / taille)),
@@ -241,9 +255,18 @@ function Tableau({ equipe, trade }: { equipe: Equipe; trade: ReturnType<typeof u
   for (const k of ['periode', 'vue']) if (p.has(k)) retour.set(k, p.get(k)!);
   const uniquementMake = ds.length > 0 && ds.every((x) => x.externe);
   const groupes = [...Object.keys(priorites), ...Object.keys(noms)].filter(
-    (k) => !(tests && k === 'relance') && !(uniquementMake && k === 'ecarts') && k !== 'offre',
+    (k) => !(uniquementMake && k === 'ecarts') && k !== 'offre',
   );
   if (!groupes.includes(filtre)) groupes.push(filtre);
+  useEffect(() => {
+    const barre = filtresColis.current;
+    const actif = barre?.querySelector<HTMLButtonElement>('[aria-pressed="true"]');
+    if (!barre || !actif) return;
+    const bord = barre.getBoundingClientRect(), bouton = actif.getBoundingClientRect();
+    if (bouton.left < bord.left || bouton.right > bord.right) {
+      barre.scrollLeft += bouton.left - bord.left - (bord.width - bouton.width) / 2;
+    }
+  }, [suivi, mobile]);
   useEffect(() => {
     if (index < 0 || !selection) return;
     tourner(Math.floor(index / taille));
@@ -286,6 +309,7 @@ function Tableau({ equipe, trade }: { equipe: Equipe; trade: ReturnType<typeof u
     notifier('');
   }
   function prioriser(f: string) {
+    choisirSuivi('tous');
     source('');
     chercher('');
     borner(false);
@@ -301,7 +325,7 @@ function Tableau({ equipe, trade }: { equipe: Equipe; trade: ReturnType<typeof u
     try {
       await trade.appliquer(d, op);
       saisies.current.delete(d.uid + '-' + d.rev);
-      notifier((d.test ? 'Test · ' : '') + (evenements[op.action] || libelle));
+      notifier(evenements[op.action] || libelle);
     } catch (e) {
       signaler(e instanceof Error ? e.message : 'Action non confirmée. Vérifiez le dossier.');
     } finally {
@@ -315,24 +339,6 @@ function Tableau({ equipe, trade }: { equipe: Equipe; trade: ReturnType<typeof u
         titre="Dossiers"
         action={
           <div className="df-tools">
-            {(tests || equipe.dossiers.some((x) => x.test)) && (
-              <div role="group" aria-label="Type de dossier" className="df-mode">
-                {[false, true].map((valeur) => (
-                  <button
-                    key={String(valeur)}
-                    disabled={attenteEnvoi}
-                    aria-pressed={tests === valeur}
-                    onClick={() => {
-                      if (tests === valeur || verrou.current) return;
-                      modeTests(valeur);
-                      prioriser(valeur ? 'tout' : 'actifs');
-                    }}
-                  >
-                    {valeur ? 'Tests' : 'Réels'}
-                  </button>
-                ))}
-              </div>
-            )}
             <button className="df-text" disabled={bloque} onClick={trade.actualiser}>
               <RefreshCw size={15} />
               {trade.chargement ? 'Actualisation…' : 'Actualiser'}
@@ -340,8 +346,23 @@ function Tableau({ equipe, trade }: { equipe: Equipe; trade: ReturnType<typeof u
           </div>
         }
       />
-      {tests && (
-        <p className="df-test">Dossiers de test · Exclus des indicateurs. Aucun e-mail ni paiement réel.</p>
+      {ds.length > 0 && (
+        <nav ref={filtresColis} className="df-transport" aria-label="Suivi des colis">
+          {(['tous', ...Object.keys(etatsColis)] as ('tous' | EtatColis)[]).map(cle => {
+            const total = cle === 'tous' ? selectionFiltree.length : compteurs.get(cle) ?? 0;
+            if (!total && cle !== 'tous' && cle !== suivi) return null;
+            return (
+              <button key={cle} type="button" aria-pressed={suivi === cle} disabled={attenteEnvoi}
+                onClick={() => {
+                  if (verrou.current) return;
+                  choisirSuivi(cle === suivi ? 'tous' : cle);
+                  reset(filtre);
+                }}>
+                {cle === 'tous' ? 'Tous' : etatsColis[cle]} <span>{total}</span>
+              </button>
+            );
+          })}
+        </nav>
       )}
       {p.get('origine') === 'perf' && (
         <Link className="df-text" to={'/portefeuille/boutique/performance?' + retour.toString()}>
@@ -350,7 +371,7 @@ function Tableau({ equipe, trade }: { equipe: Equipe; trade: ReturnType<typeof u
         </Link>
       )}
       {!ds.length ? (
-        <p>{tests ? 'Aucun dossier de test.' : 'Aucun dossier vendeur pour le moment.'}</p>
+        <p>Aucun dossier vendeur pour le moment.</p>
       ) : (
         <div ref={panneau} className={'df-grid' + (mobile && d ? ' df-open' : '')}>
           <section className="df-index">
@@ -361,7 +382,7 @@ function Tableau({ equipe, trade }: { equipe: Equipe; trade: ReturnType<typeof u
                     ['actions', 'À traiter', enAttente],
                     ['relance', 'À relancer', relancer],
                   ] as const
-                ).map(([v, n, test]) => tests && v === 'relance' ? null : (
+                ).map(([v, n, test]) => (
                   <button
                     key={v}
                     aria-pressed={filtre === v}
@@ -382,6 +403,7 @@ function Tableau({ equipe, trade }: { equipe: Equipe; trade: ReturnType<typeof u
                   onChange={(ev) => {
                     chercher(ev.target.value);
                     if (!q && ev.target.value) {
+                      choisirSuivi('tous');
                       source('');
                       borner(false);
                       reset('tout');
@@ -394,7 +416,7 @@ function Tableau({ equipe, trade }: { equipe: Equipe; trade: ReturnType<typeof u
                   <select
                     aria-label="État des dossiers"
                     value={filtre}
-                    onChange={(ev) => reset(ev.target.value)}
+                    onChange={(ev) => { choisirSuivi('tous'); reset(ev.target.value); }}
                   >
                     {groupes.map((k) => (
                       <option key={k} value={k}>
@@ -435,7 +457,7 @@ function Tableau({ equipe, trade }: { equipe: Equipe; trade: ReturnType<typeof u
                 </button>
               )}
             </fieldset>
-            <div className="df-list" key={[i, filtre, canal, q].join(':')}>
+            <div className="df-list" key={[i, filtre, canal, q, suivi].join(':')}>
               {liste.map((x) => (
                 <div key={x.uid} className={'df-card' + (x.uid === d?.uid ? ' df-selected' : '')}>
                   <button
@@ -450,6 +472,7 @@ function Tableau({ equipe, trade }: { equipe: Equipe; trade: ReturnType<typeof u
                       <b>{x.nom}</b>
                       <StatutListe d={x} prioritaire={file} />
                       <small>{volumeDeclare(x)} · {x.id}</small>
+                      {repetitions.has(x.uid) && <time dateTime={x.cree}>{date(x.cree)}</time>}
                     </span>
                     {file && <time title="Temps à cette étape">{attente(x)}</time>}
                   </button>
@@ -519,7 +542,7 @@ function Tableau({ equipe, trade }: { equipe: Equipe; trade: ReturnType<typeof u
                 <div>
                   {d.contact && d.nom === d.contact ? <Copier texte={d.nom}/> : <b>{d.nom}</b>}
                   <small>
-                    {d.id} · {date(d.cree)}{d.test && ' · Test'}
+                    {d.id} · {date(d.cree)}
                   </small>
                 </div>
               </div>

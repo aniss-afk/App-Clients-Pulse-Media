@@ -7,6 +7,7 @@ import {
   dansPlage,
   dossiersDuMode,
   bilanLots,
+  etatColis,
   etatExpedition,
   lotEnCours,
   statutExterne,
@@ -238,14 +239,30 @@ test('Une étiquette Make ne confirme ni la réception par le vendeur, ni le dé
 
 test('Les dossiers de test restent exclus des listes, canaux et volumes réels', () => {
   const qa: Fiche = { ...externe, test: true, canal: 'Meta', etape: 'regle' };
+  const testDetails = { ...externe, details: { ...externe.details, test: true } };
+  const interne = { ...externe, details: { ...externe.details, usage_interne: 'contrôle' } };
   const natif = { ...externe, test: false, externe: false };
-  const dossiers = [qa, externe, natif];
+  const dossiers = [qa, externe, interne, natif, testDetails];
   assert.deepEqual(dossiersDuMode(dossiers), [externe, natif]);
-  assert.deepEqual(dossiersDuMode(dossiers, true), [qa]);
+  assert.deepEqual(dossiersDuMode(dossiers, true), [qa, interne, testDetails]);
   assert.equal(volumesExternes(dossiers).get(externe.lot), 1);
   assert.deepEqual(bilanLots(dossiers).payes, []);
   const pub = campagnes(donnees([{ depense: 21, depenses_par_canal: { meta: 21 } }]), periode('vue=hier'));
   assert.equal(mesuresCanaux(pub, dossiers)[0].leads, null);
+});
+
+test('Trois demandes du même vendeur conservent leurs références et leurs propres statuts', () => {
+  const lot = (id: string): Fiche => ({ ...externe, uid: id, id, etape: 'attente', envoi: { aller: id } });
+  const demandes = [lot('A'), { ...lot('B'), depotDeclare: reference }, { ...lot('C'), etatEtiquette: 'annulee' as const }];
+  const dossiers = dossiersDuMode(demandes);
+  assert.deepEqual(dossiers.map(d => d.id), ['A', 'B', 'C']);
+  assert.deepEqual(dossiers.map(etatColis), ['cree', 'declare', 'annule']);
+  assert.equal(etatColis({ ...demandes[1], etatEtiquette: 'suspendue' }), 'verifier');
+  assert.equal(etatColis({ ...demandes[1], etatEtiquette: 'annulee' }), 'annule');
+  assert.equal(etatColis(externe), 'demande');
+  assert.equal(etatColis({ ...externe, etape: 'attente' }), 'verifier');
+  assert.equal(etatColis({ ...externe, etape: 'attente', portVendeur: true,
+    details: { ...externe.details, source: 'direct', volume: '-20' } }), 'demande');
 });
 
 test('Le suivi manquant peut être complété avant réception sans remplacer un suivi', () => {
@@ -308,6 +325,8 @@ test('Le suivi multi-colis reste groupé et bloque la réception tant qu’un co
   };
   const reception = { action: 'reception', fiche: true } as const;
   const lot = lotEnCours(d)!;
+  assert.equal(etatColis(d), 'transit');
+  assert.equal(etatColis({ ...d, colis: d.colis!.map(c => ({ ...c, etat: 'annule' })) }), 'annule');
   assert.deepEqual([lot.total, lot.livres, lot.transit, lot.attente, lot.anomalies, lot.complet], [4, 1, 1, 2, 0, false]);
   assert.deepEqual(etatExpedition(d), { date: '2026-03-31T14:00:00Z', etat: '1 livré sur 4', suivi: '4 colis' });
   assert.equal(suiviManquant({ ...d, envoi: {} }), false);
@@ -316,14 +335,17 @@ test('Le suivi multi-colis reste groupé et bloque la réception tant qu’un co
   for (const etat of ['annule', 'inconnu', undefined] as const) {
     const incomplet = { ...d, depotDeclare: reference, colis: d.colis!.map(c => c.rang === 4 ? { ...c, etat } : c) };
     assert.equal(lotEnCours(incomplet)?.anomalies, 1);
+    assert.equal(etatColis(incomplet), 'verifier');
     assert.equal(etatExpedition(incomplet)?.etat, 'Suivi à vérifier');
     assert(verifierOperation(incomplet, reception));
   }
   const livre: Fiche = { ...d, etape: 'transit', colis: d.colis!.map(c => ({ ...c, etat: 'livre' })) };
   assert.equal(etatExpedition(livre)?.etat, 'Réception à confirmer');
+  assert.equal(etatColis(livre), 'livre');
   assert.equal(verifierOperation(livre, reception), undefined);
   const recu: Fiche = { ...livre, etape: 'compter', recu: '2026-04-01T10:00:00Z' };
   assert.equal(lotEnCours(recu), undefined);
+  assert.equal(etatColis(recu), 'recu');
   assert.equal(etatExpedition(recu)?.etat, 'Reçu');
   for (const colis of [d.colis!.slice(0, 1), d.colis!.map(c => ({ ...c, etat: undefined }))]) {
     const ancien = { ...d, colis };
@@ -366,6 +388,12 @@ test('Le dernier mouvement physique reste associé au bon suivi sans annoncer de
     ...base.details, pointTransport: { phase, date: reference, suivi: numero },
   } });
   assert.equal(pointTransport(colis('dropped'))?.etat, 'Colis déposé');
+  assert.equal(etatColis(colis('dropped')), 'depose');
+  assert.equal(etatColis(colis('accepted')), 'pris');
+  assert.equal(etatColis(colis('accepted', 'AUTRE')), 'transit');
+  assert.equal(etatColis(colis('delivered')), 'transit');
+  assert.equal(etatColis({ ...base, details: { ...base.details,
+    pointTransport: { phase: 'accepted', date: 'inconnue', suivi } } }), 'transit');
   assert.equal(pointTransport(colis('sorted'))?.date, reference);
   assert.equal(etatExpedition(colis('in_transit'))?.etat, 'En acheminement');
   assert.equal(pointTransport(colis('in_delivery'))?.etat, 'En cours de livraison');
@@ -374,6 +402,8 @@ test('Le dernier mouvement physique reste associé au bon suivi sans annoncer de
   assert.equal(pointTransport(colis('delivered')), undefined);
   const livre = { ...colis('delivered'), envoi: { aller: suivi, transport: 'Livré · réception à confirmer' } };
   assert.equal(pointTransport(livre)?.etat, 'Livré · réception à confirmer');
+  assert.equal(etatColis(livre), 'livre');
+  assert.equal(etatColis({ ...livre, recu: reference }), 'recu');
   const archive = { ...base, envoi: livre.envoi, historique: [{action: 'livraison_transporteur', date: reference, etat: 'transit'}] };
   assert.equal(pointTransport(archive)?.etat, 'Livré · réception à confirmer');
   assert.equal(pointTransport(archive)?.date, undefined);

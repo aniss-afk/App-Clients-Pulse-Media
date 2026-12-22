@@ -3,7 +3,10 @@ import type { Fiche } from './trade';
 
 // Le mode de test est déterminé par le serveur pour chaque dossier.
 export function dossiersDuMode(dossiers: Fiche[], tests = false) {
-  return dossiers.filter((f) => (f.test === true) === tests);
+  // Certains anciens essais ne portent que le marqueur interne du serveur.
+  return dossiers.filter((f) =>
+    (f.test === true || f.details?.test === true || f.details?.usage_interne != null) === tests,
+  );
 }
 
 // Un import historique contenait parfois seulement le mot « Vendeur ».
@@ -186,6 +189,49 @@ export function pointTransport(f: Fiche): { etat: string; date?: string } | unde
   // pas forcément celle du dernier passage du transporteur.
   if (livre) return { etat: f.envoi.transport };
   return;
+}
+
+// Un seul état logistique par dossier, même pour plusieurs étiquettes.
+// « Livré » vient du transporteur, « Reçu » de la confirmation de l’équipe.
+export const etatsColis = {
+  demande: 'Demande reçue',
+  cree: 'Étiquette créée',
+  declare: 'Dépôt déclaré',
+  depose: 'Déposé',
+  pris: 'Pris en charge',
+  transit: 'En transit',
+  livre: 'Livré',
+  recu: 'Reçu',
+  annule: 'Annulé',
+  verifier: 'À vérifier',
+} as const;
+export type EtatColis = keyof typeof etatsColis;
+
+export function etatColis(d: Fiche): EtatColis {
+  if (estRecu(d)) return 'recu';
+  const lot = lotEnCours(d);
+  if (lot) {
+    if (lot.colis.every(c => c.etat === 'annule')) return 'annule';
+    if (lot.anomalies) return 'verifier';
+    if (lot.complet) return 'livre';
+    if (lot.livres || lot.transit) return 'transit';
+    return d.depotDeclare ? 'declare' : 'cree';
+  }
+  if (d.etape === 'transit') {
+    const point = pointTransport(d);
+    if (d.envoi.transport === 'Livré · réception à confirmer' || d.colis?.[0]?.etat === 'livre') return 'livre';
+    if (point && d.details.pointTransport?.phase === 'dropped') return 'depose';
+    if (point && d.details.pointTransport?.phase === 'accepted') return 'pris';
+    return 'transit';
+  }
+  if (d.etape === 'attente') {
+    if (d.etatEtiquette === 'annulee') return 'annule';
+    if (d.etatEtiquette === 'suspendue') return 'verifier';
+    if (d.depotDeclare) return 'declare';
+    if (portVendeur(d)) return 'demande';
+    return d.envoi.aller || d.colis?.[0]?.suivi ? 'cree' : 'verifier';
+  }
+  return d.etape === 'etiquette' ? 'demande' : 'verifier';
 }
 
 export function etatExpedition(f: Fiche) {
