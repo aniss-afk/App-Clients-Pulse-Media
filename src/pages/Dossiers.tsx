@@ -20,10 +20,14 @@ import {
   Send,
   Ticket,
   Truck,
+  UserRound,
   UserSquare,
   Wallet,
 } from 'lucide-react';
-import { action, dossiersDuMode, etatColis, etatsColis, type EtatColis, etapesExternes, lotEnCours, lotSuivi, nomCanal, pointTransport, portVendeur, statutEtiquette, volumeDeclare } from '../services/tradeMesures';
+import {
+  action, apercuDemande, canalApercu, dossiersDuMode, etatColis, etatsColis, type EtatColis,
+  etapesExternes, lotEnCours, lotSuivi, nomApercu, nomCanal, pointTransport, portVendeur, statutEtiquette, volumeDeclare,
+} from '../services/tradeMesures';
 import { reponseVendeur, suiviManquant } from '../services/traitementTrade';
 import { Titre } from '../ui/qg';
 import { actionReglement, noms, useTrade, type Equipe, type Fiche, type Operation, type Etape, type Reglement, type Versions } from '../services/trade';
@@ -71,6 +75,31 @@ function StatutListe({ d, prioritaire }: { d: Fiche; prioritaire: boolean }) {
   const inactive = etiquetteInactive(d);
   if (inactive) return <span className="df-inactive" data-etat={d.etatEtiquette ?? 'annulee'}>{inactive}</span>;
   return <small>{prioritaire ? priorite(d) : pointTransport(d)?.etat || statut(d)}</small>;
+}
+function Avatar({ nom }: { nom?: string }) {
+  return <span className="df-avatar" aria-hidden="true">{nom ? initiales(nom) : <UserRound size={16} />}</span>;
+}
+function Apercu({ d, prioritaire }: { d: Fiche; prioritaire: boolean }) {
+  const { nom, volume, canal, preference } = apercuDemande(d);
+  const contexte = canal ?? preference;
+  return (
+    <>
+      <Avatar nom={nom} />
+      <span>
+        <b>{nom || d.id}</b>
+        <small className="df-info">
+          <time dateTime={d.cree} title="Demande reçue · heure de Paris">{date(d.cree)}</time>
+          {contexte && <span title={canal ? 'Acquisition' : 'Préférence du vendeur'}>{contexte}</span>}
+        </small>
+        <StatutListe d={d} prioritaire={prioritaire} />
+        <small className="df-info">
+          <span>{volume}</span>
+          {nom && <span>{d.id}</span>}
+        </small>
+      </span>
+      {prioritaire && <time title="Temps à cette étape">{attente(d)}</time>}
+    </>
+  );
 }
 const parcours = [
   ['Étiquette', Ticket, ['etiquette']],
@@ -174,13 +203,6 @@ function Tableau({ equipe, trade }: { equipe: Equipe; trade: ReturnType<typeof u
   const [p] = useSearchParams();
   const [suivi, choisirSuivi] = useState<EtatColis | 'tous'>('tous');
   const ds = useMemo(() => dossiersDuMode(equipe.dossiers), [equipe.dossiers]);
-  // Plusieurs envois du même jour conservent leurs références et leurs propres actions.
-  const repetitions = useMemo(() => {
-    const dates = new Map<string, number>();
-    const cle = (x: Fiche) => x.contact.trim().toLowerCase() + '|' + jour(x.cree);
-    for (const x of ds) if (x.contact.trim()) dates.set(cle(x), (dates.get(cle(x)) ?? 0) + 1);
-    return new Set(ds.filter(x => (dates.get(cle(x)) || 0) > 1).map(x => x.uid));
-  }, [ds]);
   const id = p.get('id');
   const parId = ds.find((x) => x.uid === id || x.id === id);
   const initial = (p.get('filtre') || '').slice(0, 200);
@@ -241,6 +263,7 @@ function Tableau({ equipe, trade }: { equipe: Equipe; trade: ReturnType<typeof u
     i = Math.min(page, pages - 1);
   const liste = lignes.slice(i * taille, (i + 1) * taille);
   const d = ds.find((x) => x.uid === selection) ?? liste[0];
+  const nom = d && nomApercu(d);
   // Aucune copie des pièces, seulement les identifiants de versions examinées
   // pour ce dossier. Le changement de personne ou de droits réinitialise la revue.
   const examens = useMemo<Versions>(() => ({}), [d?.uid, d?.test, equipe.role, equipe.justificatifsActifs]);
@@ -463,18 +486,10 @@ function Tableau({ equipe, trade }: { equipe: Equipe; trade: ReturnType<typeof u
                   <button
                     className="df-select"
                     disabled={attenteEnvoi}
-                    aria-label={'Dossier ' + x.id + ' · ' + x.nom + ' · ' + etatVisible(x)}
                     aria-current={x.uid === d?.uid ? 'true' : undefined}
                     onClick={() => ouvrir(x, filtre === 'relance' ? 'contact' : 'action')}
                   >
-                    <span className="df-avatar">{initiales(x.nom)}</span>
-                    <span>
-                      <b>{x.nom}</b>
-                      <StatutListe d={x} prioritaire={file} />
-                      <small>{volumeDeclare(x)} · {x.id}</small>
-                      {repetitions.has(x.uid) && <time dateTime={x.cree}>{date(x.cree)}</time>}
-                    </span>
-                    {file && <time title="Temps à cette étape">{attente(x)}</time>}
+                    <Apercu d={x} prioritaire={file} />
                   </button>
                   <div className="df-quick">
                     {raccourcis.map(([cle, titre, I]) => (
@@ -538,12 +553,10 @@ function Tableau({ equipe, trade }: { equipe: Equipe; trade: ReturnType<typeof u
                 Tous les dossiers
               </button>
               <div className="df-person">
-                <span className="df-avatar">{initiales(d.nom)}</span>
+                <Avatar nom={nom} />
                 <div>
-                  {d.contact && d.nom === d.contact ? <Copier texte={d.nom}/> : <b>{d.nom}</b>}
-                  <small>
-                    {d.id} · {date(d.cree)}
-                  </small>
+                  <b>{nom || d.id}</b>
+                  <small>{nom && d.id + ' · '}{date(d.cree)}</small>
                 </div>
               </div>
               {statutEtiquette(d)
@@ -611,6 +624,7 @@ function Tableau({ equipe, trade }: { equipe: Equipe; trade: ReturnType<typeof u
 
 function Contact({ d }: { d: Fiche }) {
   const { adresse, complement, cp, ville } = d.details;
+  const canal = canalApercu(d.canal);
   const tel = typeof d.details.tel === 'string' ? d.details.tel.trim() : '';
   const adressePostale = [adresse, complement, [cp, ville].filter(Boolean).join(' ')].filter(Boolean).join('\n');
   const numero = tel.replace(/[\s.()-]/g, '');
@@ -621,7 +635,7 @@ function Contact({ d }: { d: Fiche }) {
   return (
     <div className="df-pane">
       <dl className="df-coordinates">
-        {d.contact && d.contact !== d.nom && <div><dt>E-mail</dt><dd><Copier texte={d.contact} /></dd></div>}
+        {d.contact && <div><dt>E-mail</dt><dd><Copier texte={d.contact} /></dd></div>}
         {tel && <div><dt>Téléphone</dt><dd><Copier texte={tel} /></dd></div>}
         {adressePostale && <div><dt>Adresse</dt><dd><Copier texte={adressePostale} /></dd></div>}
       </dl>
@@ -632,7 +646,7 @@ function Contact({ d }: { d: Fiche }) {
       </div>}
       <small>
         {d.premier ? 'Première demande' : 'Vendeur déjà connu'}
-        {d.externe && ' · Formulaire du site'}{d.canal && ' · ' + sourceDe(d)}
+        {d.externe && ' · Formulaire du site'}{canal && ' · ' + canal}
       </small>
     </div>
   );

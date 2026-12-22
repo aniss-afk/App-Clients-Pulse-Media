@@ -326,6 +326,29 @@ export function nomCanal(canal: string) {
   const cle = canal.trim().toLowerCase();
   return Object.prototype.hasOwnProperty.call(nomsCanaux, cle) ? nomsCanaux[cle] : canal.trim();
 }
+// L’import peut utiliser l’adresse de contact comme nom de secours.
+// La liste et le titre de la fiche restent identifiables par leur référence.
+export function nomApercu(f: Fiche) {
+  const nom = f.nom.trim();
+  if (!nom || nom === f.id || nom === f.contact.trim() || /^vendeur$/i.test(nom) || /[@0-9]/.test(nom)) return;
+  return nom;
+}
+
+const canauxConnus = new Set(Object.values(nomsCanaux));
+export function canalApercu(canal?: string) {
+  // details.source décrit le formulaire d’origine, jamais l’acquisition.
+  if (typeof canal !== 'string') return;
+  const libelle = nomCanal(canal);
+  if (canauxConnus.has(libelle) && libelle !== nomsCanaux.non_identifie && libelle !== nomsCanaux.autre) return libelle;
+}
+
+export function apercuDemande(f: Fiche) {
+  const n = quantiteDeclaree(f);
+  const volume = n == null ? volumeDeclare(f) : n === 1 ? '1 carte' : n.toLocaleString('fr-FR') + ' cartes';
+  const preference = f.details.mode === 'cash' ? 'Cash' : f.details.mode === 'trade' ? 'Trade' : undefined;
+  return { nom: nomApercu(f), volume, canal: canalApercu(f.canal), preference };
+}
+
 export type Publicite = ReturnType<typeof campagnes>;
 export function campagnes(groupe: Groupe, plage: PlageTrade) {
   const parJour = new Map(groupe.marques[1].jours.map((j) => [j.date, j]));

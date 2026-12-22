@@ -204,6 +204,26 @@
   line-height: 1.4;
   overflow-wrap: anywhere;
 }
+.df-main .df-info {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1px 12px;
+  overflow: hidden;
+}
+.df-info > * {
+  max-width: 100%;
+}
+.df-info > time {
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+/* À la ligne, le séparateur passe naturellement hors du bord gauche. */
+.df-info > * + span { position: relative; }
+.df-info > * + span::before {
+  content: '·';
+  position: absolute;
+  left: -8px;
+}
 .df-select > time {
   align-self: flex-start;
   white-space: nowrap;
@@ -480,6 +500,9 @@
   .df-list {
     overflow: visible;
   }
+  .df-card {
+    padding-inline: 8px;
+  }
   .df-main .df-back {
     display: flex;
   }
@@ -494,6 +517,9 @@
   .df-find input {
     font-size: 16px;
   }
+}
+@container dossiers (max-width:315px) {
+  .df-select .df-avatar { display: none; }
 }
 @container fiche (max-width:630px) {
   .df-tabs button {

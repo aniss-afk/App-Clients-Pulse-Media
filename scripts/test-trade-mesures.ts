@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
+  apercuDemande,
   campagnes,
+  canalApercu,
   plageTrade,
   mesuresCanaux,
   dansPlage,
@@ -379,6 +381,34 @@ test('Le nom affiché reste celui du dossier et une adresse ne sert jamais à de
   assert.equal(nomVendeur({ ...ancien, details }), 'Sam Laurent');
   assert.equal(nomVendeur({ ...ancien, details: { ...details, nom: 'Sam Laurent' } }), 'Sam Laurent');
   assert.equal(nomVendeur({ ...ancien, contact: '' }), ancien.id);
+});
+
+test('Aperçu de la demande, tranche ou quantité déclarée, jamais la borne de transport', () => {
+  const tranche = { ...externe, details: { ...externe.details, source: 'direct', nombre: 20, mode: 'cash' } };
+  assert.deepEqual(apercuDemande(tranche), {
+    nom: 'Test', volume: '20 à 100 cartes', canal: undefined, preference: 'Cash',
+  });
+  const lot = { ...externe, lot: '48 cartes · 3 EX · 45 AR', nombreDeclare: 48,
+    details: { ...externe.details, volume: null, nombre: 48, nb_ex: 3, nb_ar: 45, mode: 'trade' } };
+  assert.equal(apercuDemande(lot).volume, '48 cartes');
+  assert.equal(apercuDemande(lot).preference, 'Trade');
+  assert.equal(volumeDeclare(lot), lot.lot);
+  assert.equal(apercuDemande({ ...lot, nombreDeclare: 1248 }).volume.replace(/\s/g, ' '), '1 248 cartes');
+  assert.equal(apercuDemande(externe).preference, undefined);
+});
+
+test('Aperçu de la demande, aucun canal déduit du formulaire ou d’un libellé inconnu', () => {
+  assert.equal(apercuDemande({ ...externe, details: { ...externe.details, source: 'direct' } }).canal, undefined);
+  assert.equal(canalApercu(' META '), 'Meta');
+  assert.equal(canalApercu('seo'), 'Recherche naturelle');
+  for (const valeur of [undefined, '', 'non_identifie', 'autre', 'make', 'shopify', externe.contact])
+    assert.equal(canalApercu(valeur), undefined);
+});
+
+test('Aperçu de la demande, les coordonnées de secours restent dans Contact', () => {
+  for (const nom of [externe.contact, 'camille@example.invalid', '06 00 00 00 00', 'Vendeur', externe.id])
+    assert.equal(apercuDemande({ ...externe, nom }).nom, undefined);
+  assert.equal(apercuDemande({ ...externe, nom: 'Ève Martin' }).nom, 'Ève Martin');
 });
 
 test('Le dernier mouvement physique reste associé au bon suivi sans annoncer de date de livraison', () => {
