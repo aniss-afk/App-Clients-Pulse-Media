@@ -99,6 +99,7 @@ export type Fiche = Dossier & {
   premierReglement?: boolean;
   depotDeclare?: string;
   etiquetteRecue?: string;
+  etatEtiquette?: 'suspendue' | 'annulee';
   modifie: string;
   recu?: string;
   historique?: { action: string; date: string; etat: string }[];

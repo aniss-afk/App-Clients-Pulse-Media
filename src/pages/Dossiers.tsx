@@ -22,7 +22,7 @@ import {
   UserSquare,
   Wallet,
 } from 'lucide-react';
-import { dossiersDuMode, etapesExternes, nomCanal, portVendeur, volumeDeclare } from '../services/tradeMesures';
+import { dossiersDuMode, etapesExternes, nomCanal, portVendeur, statutEtiquette, volumeDeclare } from '../services/tradeMesures';
 import { reponseVendeur, suiviManquant } from '../services/traitementTrade';
 import { Titre } from '../ui/qg';
 import { actionReglement, noms, useTrade, type Equipe, type Fiche, type Operation, type Etape, type Reglement, type Versions } from '../services/trade';
@@ -120,7 +120,7 @@ function Suivi({ d }: { d: Fiche }) {
                 </i>
               )}
             </div>
-            <span>{titre}</span>
+            <span>{i === index ? statutEtiquette(d) ?? titre : titre}</span>
           </li>
         );
       })}
@@ -379,7 +379,7 @@ function Tableau({ equipe, trade }: { equipe: Equipe; trade: ReturnType<typeof u
                   >
                     {groupes.map((k) => (
                       <option key={k} value={k}>
-                        {uniquementMake && !ds.some(portVendeur) && k in etapesExternes
+                        {uniquementMake && !ds.some(portVendeur) && k !== 'attente' && k in etapesExternes
                           ? etapesExternes[k as keyof typeof etapesExternes]
                           : libelleFiltre(k, ds)}
                       </option>
@@ -676,6 +676,7 @@ function Details({
     return (
       <div className="df-pane">
         <h3>Suivi du colis</h3>
+        {statutEtiquette(d) && <p>Ne pas utiliser cette étiquette. Le numéro reste disponible pour vérification.</p>}
         {Object.entries(d.envoi).filter(([, val]) => typeof val === 'string').map(([k, val]) => (
           <div key={k}>
             <small>{/^aller_\d+$/.test(k) ? 'Envoi initial · colis ' + k.split('_')[1] : libelles[k] || 'Suivi'}</small>

@@ -222,6 +222,8 @@ export function Traitement({ d, equipe, trade, examens, saisies, bloque, execute
               <p>
                 {d.depotDeclare
                   ? suivis.length > 1 ? 'Le vendeur déclare avoir déposé tous les colis. Vérifiez chaque suivi.' : 'Le vendeur déclare avoir déposé le colis. Vérifiez le suivi du transporteur.'
+                  : d.etatEtiquette
+                    ? 'Ne pas relancer le dépôt avec cette étiquette.'
                   : d.etiquetteRecue
                     ? suivis.length > 1 ? 'Le vendeur a reçu les étiquettes.' : 'Le vendeur a confirmé la réception de son étiquette.'
                     : 'Dépôt non confirmé.'}
