@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
-import { ChevronDown, FileText, MoreHorizontal, Printer } from 'lucide-react';
+import { ChevronDown, Expand, FileText, MoreHorizontal, Printer } from 'lucide-react';
+import { titulaireTradeOrCash } from '../services/rachats';
+import accueilTLH from '../assets/tlh-accueil.webp';
 import { useModules } from '../Modules';
 import { useMoi } from '../auth/Porte';
 import { BandeKPI } from '../ui/BandeKPI';
@@ -287,8 +289,11 @@ function Recherches({ lignes }: { lignes: Agregats['recherches'] }) {
 }
 
 function Profondeur({ pages }: { pages: Agregats['regard'] }) {
+  const client = useMoi()?.clientId;
+  const { cro } = useModules();
   const [nom, choisir] = useState('');
   const [pertes, changer] = useState(false);
+  const [indisponible, masquer] = useState(false);
   const selection = pages.find(p => p.page === nom) ?? pages[0];
   const valeurs = [selection.vues, selection.atteint_25, selection.atteint_50, selection.atteint_75, selection.atteint_90];
   if (!selection.vues || valeurs.some((n, i) => !chiffre(n) || n < 0 || (i && n > valeurs[i - 1]))) return null;
@@ -296,15 +301,19 @@ function Profondeur({ pages }: { pages: Agregats['regard'] }) {
   const baisse = Math.max(...ecarts);
   const seuils = [0, 25, 50, 75, 90];
   const i = ecarts.indexOf(baisse);
-  return <Bloc titre="Profondeur de lecture" action={<div className="perf-tabs">
+  const apercu = cro && client === titulaireTradeOrCash && selection.page === '/' && !indisponible;
+  const onglets = <div className="perf-tabs">
     <button aria-pressed={!pertes} onClick={() => changer(false)}>Visibilité</button>
     <button aria-pressed={pertes} onClick={() => changer(true)}>Pertes</button>
-  </div>}>
-    <div className="perf-cro">
+  </div>;
+  const selecteur = <select className="perf-select" aria-label="Page analysée" value={selection.page} onChange={e => choisir(e.target.value)}>
+    {pages.map(p => <option key={p.page} value={p.page}>{p.page === '/' ? 'Accueil · /' : p.page}</option>)}
+  </select>;
+  return <Bloc titre="Profondeur de lecture" className="perf-lecture" action={apercu ? selecteur : onglets}>
+    {apercu ? <Vitrine seuils={seuils} valeurs={valeurs} ecarts={ecarts} pertes={pertes}
+      onglets={onglets} erreur={() => masquer(true)} /> : <div className="perf-cro">
       <div>
-        <select className="perf-select" aria-label="Page analysée" value={selection.page} onChange={e => choisir(e.target.value)}>
-          {pages.map(p => <option key={p.page} value={p.page}>{p.page}</option>)}
-        </select>
+        {selecteur}
         <p className="perf-note">{nombre(selection.vues)} vues avec mesure du défilement</p>
         {baisse > 0 && <p>La plus forte baisse se situe entre {seuils[i]} et {seuils[i + 1]} % de la page.</p>}
       </div>
@@ -313,9 +322,87 @@ function Profondeur({ pages }: { pages: Agregats['regard'] }) {
         <Barre valeur={pertes ? ecarts[k] : n} total={selection.vues}/>
         <b>{pertes ? nombre(ecarts[k]) : pct(n, selection.vues)}</b>
       </div>)}</div>
-    </div>
+    </div>}
     <small className="perf-note">Un arrêt du défilement peut aussi correspondre à un achat.</small>
   </Bloc>;
+}
+
+// La capture publique sert de repère. Les mesures globales par palier ne
+// permettent pas d'attribuer des clics ou des pertes à un élément précis.
+function Vitrine({ seuils, valeurs, ecarts, pertes, onglets, erreur }: {
+  seuils: number[]; valeurs: number[]; ecarts: number[]; pertes: boolean; onglets: React.ReactNode; erreur: () => void;
+}) {
+  const cadre = useRef<HTMLDivElement>(null);
+  const grandCadre = useRef<HTMLDivElement>(null);
+  const [zoom, agrandir] = useState(false);
+  const [actif, choisir] = useState(0);
+  const reperes = seuils.slice(1);
+  const total = valeurs[0];
+  const baisse = Math.max(...ecarts);
+  const pic = ecarts.indexOf(baisse);
+  const intervalle = (i: number) => seuils[i] + ' → ' + seuils[i + 1] + ' %';
+  function avancer(el: HTMLDivElement, fraction: number) {
+    el.scrollTop = fraction * el.scrollHeight - el.clientHeight / 2;
+  }
+  function centrer(el: HTMLDivElement) {
+    return (el.scrollTop + el.clientHeight / 2) / el.scrollHeight;
+  }
+  useEffect(() => {
+    if (zoom && cadre.current && grandCadre.current) avancer(grandCadre.current, centrer(cadre.current));
+  }, [zoom]);
+  function aller(i: number) {
+    choisir(i);
+    if (cadre.current) avancer(cadre.current, reperes[i] / 100);
+  }
+  function lire(el: HTMLDivElement) {
+    const milieu = centrer(el) * 100;
+    choisir(reperes.reduce((precedent, repere, i) =>
+      Math.abs(milieu - repere) < Math.abs(milieu - reperes[precedent]) ? i : precedent, 0));
+  }
+  function capture(grande: boolean) {
+    return <div ref={grande ? grandCadre : cadre} role="region" aria-label="Capture défilable de l’accueil The Lucky Hand"
+      tabIndex={0} className={'perf-ecran' + (grande ? ' perf-grand' : '')}
+      onScroll={e => {
+        const el = e.currentTarget;
+        if (grande && cadre.current) avancer(cadre.current, centrer(el));
+        lire(el);
+      }}>
+      <div>
+        <img src={accueilTLH} width={390} height={4814} alt="Accueil mobile de The Lucky Hand au 22 décembre 2026" onError={erreur}/>
+        {reperes.map(r => <span key={r} aria-hidden="true" style={{ top: r + '%' }}><b>{r} %</b></span>)}
+      </div>
+    </div>;
+  }
+  return <div className="perf-vitrine">
+    <figure>
+      <div className="perf-site">
+        <span>theluckyhand.fr</span>
+        <button type="button" aria-label="Agrandir la capture" aria-haspopup="dialog" onClick={() => agrandir(true)}><Expand size={15}/></button>
+      </div>
+      {capture(false)}
+      <figcaption className="perf-note">Aperçu mobile du 22/12/26</figcaption>
+    </figure>
+    <div className="perf-paliers">
+      <div className="perf-ligne"><h3>Défilement</h3>{onglets}</div>
+      <p className="perf-note">{nombre(total)} vues mesurées · tous appareils</p>
+      {reperes.map((r, k) => <button key={r} type="button" aria-pressed={actif === k} className="perf-terme" onClick={() => aller(k)}>
+        <span>{pertes ? intervalle(k) : r + ' %'}</span>
+        <Barre valeur={pertes ? ecarts[k] : valeurs[k + 1]} total={total}/>
+        <b>{pertes ? nombre(ecarts[k]) : pct(valeurs[k + 1], total)}</b>
+      </button>)}
+    </div>
+    <div className="perf-palier">
+      <h3>À {reperes[actif]} % de la page</h3>
+      <strong>{pct(valeurs[actif + 1], total)}</strong>
+      <div className="perf-ligne"><span>Vues à ce niveau</span><b>{nombre(valeurs[actif + 1])}</b></div>
+      <div className="perf-ligne"><span>Perte de {seuils[actif]} à {reperes[actif]} %</span><b>{nombre(ecarts[actif])}</b></div>
+      {baisse > 0 && <button className="perf-baisse" type="button" onClick={() => aller(pic)}>
+        <small>Plus forte baisse</small><span>{intervalle(pic)}</span>
+        <b>{nombre(baisse)} {baisse === 1 ? 'vue' : 'vues'} en moins</b>
+      </button>}
+    </div>
+    {zoom && <Fenetre titre="Accueil mobile · 22/12/26" fermer={() => agrandir(false)}>{capture(true)}</Fenetre>}
+  </div>;
 }
 
 function Canaux({ lignes, vue }: { lignes: CanalMesure[]; vue: VueEnsemble }) {
