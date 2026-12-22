@@ -1,8 +1,8 @@
 import { useRef, useState } from 'react';
-import { Check, ChevronRight, Plus, Trash2 } from 'lucide-react';
+import { Check, ChevronRight, FileCheck2, FileX2, PackageCheck, Plus, Trash2 } from 'lucide-react';
 import { calcul, euros, type Fiche, type Ligne, type Equipe, type Operation, type Reglement, type Versions, type useTrade } from '../services/trade';
 import { reponseVendeur, suiviManquant, verificationRequise } from '../services/traitementTrade';
-import { action, lotEnCours, portVendeur, quantiteDeclaree, volumeDeclare } from '../services/tradeMesures';
+import { action, lotEnCours, pointTransport, portVendeur, statutEtiquette, volumeDeclare } from '../services/tradeMesures';
 import { date, ecarts, expire, modes, statut } from './dossiersMetier';
 import { BilanColis } from './dossiersColis';
 import { Regler } from './dossiersReglement';
@@ -17,7 +17,6 @@ type Props = {
   saisies: Saisies;
   bloque: boolean;
   executer: (operation: Operation | Reglement, libelle: string) => Promise<void>;
-  ecrire: () => void;
   voirColis: () => void;
 };
 const nouvelleLigne = (): Ligne => ({ libelle: '', type: 'cote', etat: 'NM', cote: null, nombre: 1 });
@@ -30,7 +29,7 @@ function total(lignes: Ligne[]) {
   }
 }
 
-export function Traitement({ d, equipe, trade, examens, saisies, bloque, executer, ecrire, voirColis }: Props) {
+export function Traitement({ d, equipe, trade, examens, saisies, bloque, executer, voirColis }: Props) {
   const cle = d.uid + '-' + d.rev;
   const [saisie, editer] = useState<Brouillon>(
     () =>
@@ -42,16 +41,20 @@ export function Traitement({ d, equipe, trade, examens, saisies, bloque, execute
   );
   const { lignes, reference, motif } = saisie;
   const [confirmer, demander] = useState<{ operation: Operation; libelle: string } | null>(null);
+  const [reception, recevoir] = useState(false);
   const [video, filmer] = useState(false);
   const [revoir, modifier] = useState(false);
   const [revisionLignes, renumeroter] = useState(0);
   const validation = useRef<HTMLDivElement>(null);
   const e = d.etape;
-  const quantite = quantiteDeclaree(d);
   const lot = lotEnCours(d);
-  const suivis = d.colis?.length ? d.colis : Object.entries(d.envoi)
-    .filter(([cle, valeur]) => /^aller(?:_\d+)?$/.test(cle) && typeof valeur === 'string')
-    .map(([cle, suivi]) => ({ rang: Number(cle.split('_')[1] ?? 1), nombre: undefined, suivi }));
+  const nbColis = d.colis?.length || Object.keys(d.envoi).filter((k) => /^aller(?:_\d+)?$/.test(k)).length;
+  const enRoute = e === 'attente' || e === 'transit';
+  const point = enRoute && !lot && pointTransport(d);
+  const inactive = statutEtiquette(d);
+  const receptionPossible = enRoute && (!lot || lot.complet);
+  const titre = e === 'compter' ? 'Expertise du lot' : (point && point.etat) || statut(d);
+  const livre = d.envoi.transport === 'Livré · réception à confirmer' || lot?.complet || d.colis?.[0]?.etat === 'livre';
   const reponse = reponseVendeur(d);
   const decision = action(d, 'decision');
   const montant = d.offre ? calcul(d.offre.lignes) : null;
@@ -73,11 +76,11 @@ export function Traitement({ d, equipe, trade, examens, saisies, bloque, execute
     saisir({ lignes: lignes.map((l, n) => (n === i ? { ...l, ...patch } : l)) });
     filmer(false);
   }
-  function bouton(libelle: string, operation: Operation, ok = true) {
+  function bouton(libelle: string, operation: Operation, ok = true, style = 'df-primary') {
     return (
       <button
         type="button"
-        className="df-primary"
+        className={style}
         disabled={!ok || bloque}
         onClick={() => {
           demander({ libelle, operation });
@@ -111,33 +114,24 @@ export function Traitement({ d, equipe, trade, examens, saisies, bloque, execute
   );
   return (
     <div className="df-pane">
-      <h3>{e === 'compter' ? 'Expertise du lot' : statut(d)}</h3>
+      {!inactive && !lot && e !== 'etiquette' && (
+        <div className="df-shipment">
+          <h3>{titre}</h3>
+          {point && point.date && <small>{date(point.date)}</small>}
+        </div>
+      )}
       <dl className="df-decision">
-        <div><dt>Préférence déclarée</dt><dd>{preference}</dd></div>
-        <div><dt>Choix final{decision ? ' · ' + date(decision) : ''}</dt>
-          <dd>{d.choix && reponse ? modes[d.choix] : e === 'offre' ? 'Réponse attendue' : 'Non renseigné'}
-            {accepte != null && <strong> · {euros(accepte)}</strong>}
-          </dd>
-        </div>
+        <div><dt>Lot déclaré</dt><dd>{volumeDeclare(d)}</dd></div>
+        <div><dt>Préférence</dt><dd>{preference}</dd></div>
+        {d.choix && reponse && <div><dt>Choix final{decision ? ' · ' + date(decision) : ''}</dt>
+          <dd>{modes[d.choix]}{accepte != null && <strong> · {euros(accepte)}</strong>}</dd>
+        </div>}
       </dl>
-      <div className="df-stats">
-        <div>
-          {montant && quantite != null ? 'Déclarées' : 'Lot déclaré'}
-          <b>{montant && quantite != null ? quantite : volumeDeclare(d)}</b>
+      {montant && (
+        <div className="df-stats">
+          <div>Comptées<b>{d.offre!.lignes.reduce((n, x) => n + x.nombre, 0)}</b></div>
+          <div>Retenues<b>{montant.reprises}</b></div>
         </div>
-        {montant && (
-          <>
-            <div>
-              Comptées<b>{d.offre!.lignes.reduce((n, x) => n + x.nombre, 0)}</b>
-            </div>
-            <div>
-              Retenues<b>{montant.reprises}</b>
-            </div>
-          </>
-        )}
-      </div>
-      {montant && d.details.nb_ex != null && d.details.nb_ar != null && (
-        <p>Déclaration initiale · {volumeDeclare(d)}</p>
       )}
       {montant && (
         <>
@@ -169,7 +163,36 @@ export function Traitement({ d, equipe, trade, examens, saisies, bloque, execute
       {d.lie === false && ['compter', 'publier'].includes(e) && (
         <p role="status">{verificationRequise}</p>
       )}
-      {confirmer ? (
+      {reception && receptionPossible ? (
+        <div className="df-receipt" ref={validation} tabIndex={-1} role="group" aria-labelledby="df-reception-titre">
+          <h4 id="df-reception-titre">Confirmer la réception{nbColis > 1 ? ' des ' + nbColis + ' colis' : ' du colis'}</h4>
+          <small>{d.nom} · {d.id}</small>
+          {d.test && <small>Dossier de test · Aucun e-mail ni paiement réel.</small>}
+          <div>
+            {[true, false].map((fiche) => (
+              <button
+                key={String(fiche)}
+                type="button"
+                disabled={bloque}
+                onClick={async () => {
+                  try {
+                    await executer({ action: 'reception', fiche }, 'Colis reçu');
+                  } finally {
+                    recevoir(false);
+                  }
+                }}
+              >
+                {fiche ? <FileCheck2 size={19} /> : <FileX2 size={19} />}
+                <span>
+                  <b>{fiche ? 'Avec la fiche signée' : 'Sans la fiche'}</b>
+                  <small>{fiche ? 'Passer au comptage' : 'Attendre la fiche du vendeur'}</small>
+                </span>
+              </button>
+            ))}
+          </div>
+          <button type="button" className="df-text" disabled={bloque} onClick={() => recevoir(false)}>Annuler</button>
+        </div>
+      ) : confirmer ? (
         <div className="df-confirm" tabIndex={-1} ref={validation} role="group" aria-label="Confirmation">
           <strong>{confirmer.libelle}</strong>
           <p>
@@ -209,51 +232,37 @@ export function Traitement({ d, equipe, trade, examens, saisies, bloque, execute
               {suivi('etiquette', 'Enregistrer l’étiquette')}
             </>
           ))}
-          {portVendeur(d) && (e === 'attente' || e === 'etiquette') && (
-            <p>Envoi à la charge du vendeur. Aucune étiquette prépayée.</p>
-          )}
-          {suiviManquant(d) && suivi('suivi', 'Compléter le suivi')}
+          {portVendeur(d) && enRoute && <p>Envoi à la charge du vendeur.</p>}
+          {suiviManquant(d) && !inactive && suivi('suivi', 'Compléter le suivi')}
           {lot && (
             <>
               <BilanColis lot={lot} declare={!!d.depotDeclare} />
               <button className="df-text" onClick={voirColis}>
                 Voir les {lot.total} suivis <ChevronRight size={15} />
               </button>
-              {lot.complet ? <p>Vérifiez que vous avez bien reçu les {lot.total} colis avant de confirmer.</p>
-                : lot.anomalies ? <p>Vérifiez les suivis concernés dans Sendcloud avant de contacter le vendeur.</p>
-                : d.depotDeclare ? <p>Le vendeur a déclaré le dépôt de tous les colis. Le suivi se met à jour à chaque scan.</p>
-                : <p>La réception du lot pourra être confirmée une fois tous les colis livrés.</p>}
+              {!lot.complet && <small>{lot.anomalies
+                ? 'Vérifiez les suivis concernés dans Sendcloud.'
+                : 'La réception pourra être confirmée une fois tous les colis livrés.'}</small>}
             </>
           )}
-          {!lot && ['attente', 'transit'].includes(e) && suivis.map(({ rang, nombre, suivi }) => (
-            <p key={rang}>
-              {suivis.length > 1 ? 'Colis ' + rang : 'Suivi du colis'}
-              {suivis.length > 1 && nombre ? ' · ' + nombre.toLocaleString('fr-FR') + (nombre > 1 ? ' cartes' : ' carte') : ''}
-              {' · '}{suivi}
-            </p>
-          ))}
-          {!lot && e === 'attente' && (
-            <>
-              <p>
-                {d.depotDeclare
-                  ? suivis.length > 1 ? 'Le vendeur déclare avoir déposé tous les colis. Vérifiez chaque suivi.' : 'Le vendeur déclare avoir déposé le colis. Vérifiez le suivi du transporteur.'
-                  : d.etatEtiquette
-                    ? 'Ne pas relancer le dépôt avec cette étiquette.'
-                  : d.etiquetteRecue
-                    ? suivis.length > 1 ? 'Le vendeur a reçu les étiquettes.' : 'Le vendeur a confirmé la réception de son étiquette.'
-                    : 'Dépôt non confirmé.'}
-              </p>
-              {bouton('Confirmer le dépôt vérifié', { action: 'depot' }, !suiviManquant(d))}
-            </>
-          )}
-          {(!lot || lot.complet) && ['attente', 'transit'].includes(e) && (
-            <details>
-              <summary>{suivis.length > 1 ? 'Enregistrer la réception de tous les colis' : 'Enregistrer la réception'}</summary>
-              <div className="df-box">
-                {bouton(lot ? 'Lot complet avec fiche' : 'Colis reçu avec fiche', { action: 'reception', fiche: true })}
-                {bouton(lot ? 'Lot complet sans fiche' : 'Colis reçu sans fiche', { action: 'reception', fiche: false })}
-              </div>
-            </details>
+          {inactive && <p>Ne plus utiliser cette étiquette. Ne confirmez qu’un colis reçu par un autre moyen.</p>}
+          {receptionPossible && (
+            <div className="df-receive-actions">
+              <button
+                type="button"
+                className={inactive ? 'df-text' : livre || e === 'transit' ? 'df-primary' : 'df-secondary'}
+                disabled={bloque}
+                onClick={() => {
+                  recevoir(true);
+                  requestAnimationFrame(() => validation.current?.focus());
+                }}
+              >
+                <PackageCheck size={17} />
+                {inactive ? 'Colis reçu autrement' : nbColis > 1 ? 'J’ai reçu les ' + nbColis + ' colis' : 'J’ai reçu le colis'}
+              </button>
+              {!lot && !inactive && !livre && e === 'attente' && !suiviManquant(d)
+                && bouton('Confirmer le dépôt vérifié', { action: 'depot' }, true, 'df-text')}
+            </div>
           )}
           {e === 'fiche' && !expire(d) && bouton('Confirmer la réception de la fiche', { action: 'fiche' })}
           {e === 'publier' && !edition && (
@@ -417,11 +426,6 @@ export function Traitement({ d, equipe, trade, examens, saisies, bloque, execute
                 )}
               </div>
             </details>
-          )}
-          {!d.test && !!d.contact && ['etiquette', 'offre', 'fiche', 'attente'].includes(e) && !expire(d) && (
-            <button className="df-text" onClick={ecrire}>
-              Écrire au vendeur <ChevronRight size={15} />
-            </button>
           )}
         </>
       )}

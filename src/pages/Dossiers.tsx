@@ -11,6 +11,8 @@ import {
   FileCheck2,
   History,
   Mail,
+  Phone,
+  TicketX,
   PackageCheck,
   RefreshCw,
   ScanLine,
@@ -21,7 +23,7 @@ import {
   UserSquare,
   Wallet,
 } from 'lucide-react';
-import { dossiersDuMode, etapesExternes, lotEnCours, lotSuivi, nomCanal, portVendeur, statutEtiquette, volumeDeclare } from '../services/tradeMesures';
+import { action, dossiersDuMode, etapesExternes, lotEnCours, lotSuivi, nomCanal, pointTransport, portVendeur, statutEtiquette, volumeDeclare } from '../services/tradeMesures';
 import { reponseVendeur, suiviManquant } from '../services/traitementTrade';
 import { Titre } from '../ui/qg';
 import { actionReglement, noms, useTrade, type Equipe, type Fiche, type Operation, type Etape, type Reglement, type Versions } from '../services/trade';
@@ -49,14 +51,27 @@ import './dossiers.css';
 
 const onglets = [
   ['action', 'Traitement', ClipboardCheck],
-  ['mail', 'E-mail', Mail],
   ['colis', 'Colis', Truck],
   ['contact', 'Contact', UserSquare],
-  ['journal', 'Journal', History],
 ] as const;
 type Onglet = (typeof onglets)[number][0];
-const sansMail = onglets.filter(([cle]) => cle !== 'mail');
-const ongletsPour = (d: Fiche) => d.test || !d.contact ? sansMail : onglets;
+const raccourcis = onglets.filter(([cle]) => cle !== 'action');
+function etiquetteInactive(d: Fiche) {
+  const etat = statutEtiquette(d);
+  if (etat) return etat;
+  const lot = lotEnCours(d);
+  if (!lot) return;
+  const annulees = lot.colis.filter((c) => c.etat === 'annule').length;
+  if (annulees) return annulees + (annulees > 1 ? ' étiquettes annulées' : ' étiquette annulée') + ' sur ' + lot.total;
+}
+function etatVisible(d: Fiche) {
+  return etiquetteInactive(d) || pointTransport(d)?.etat || statut(d);
+}
+function StatutListe({ d, prioritaire }: { d: Fiche; prioritaire: boolean }) {
+  const inactive = etiquetteInactive(d);
+  if (inactive) return <span className="df-inactive" data-etat={d.etatEtiquette ?? 'annulee'}>{inactive}</span>;
+  return <small>{prioritaire ? priorite(d) : pointTransport(d)?.etat || statut(d)}</small>;
+}
 const parcours = [
   ['Étiquette', Ticket, ['etiquette']],
   ['Dépôt', Boxes, ['attente']],
@@ -172,7 +187,8 @@ function Tableau({ equipe, trade }: { equipe: Equipe; trade: ReturnType<typeof u
   const [q, chercher] = useState('');
   const [page, tourner] = useState(0);
   const [tab, onglet] = useState<Onglet>(
-    parId && p.get('onglet') === 'colis' ? 'colis' : filtre === 'relance' ? 'mail' : 'action',
+    parId && p.get('onglet') === 'colis' ? 'colis'
+      : filtre === 'relance' || ['contact', 'mail'].includes(p.get('onglet') ?? '') ? 'contact' : 'action',
   );
   const [attenteEnvoi, patienter] = useState(false);
   const [message, notifier] = useState('');
@@ -180,7 +196,6 @@ function Tableau({ equipe, trade }: { equipe: Equipe; trade: ReturnType<typeof u
   const panneau = useRef<HTMLDivElement>(null);
   const verrou = useRef(false);
   const saisies = useRef<Saisies>(new Map());
-  const courriels = useRef(new Map<string, string>());
   const sur = p.get('sur') || 'cree',
     du = p.get('du') || '',
     au = p.get('au') || '';
@@ -203,7 +218,7 @@ function Tableau({ equipe, trade }: { equipe: Equipe; trade: ReturnType<typeof u
     }
     return (
       !terme ||
-      normaliser([x.id, x.nom, x.contact, statut(x), volumeDeclare(x), ...Object.values(x.envoi), ...(x.colis ?? []).map(c => c.suivi)].join(' ')).includes(terme)
+      normaliser([x.id, x.nom, x.contact, x.details.tel, statut(x), etatVisible(x), volumeDeclare(x), ...Object.values(x.envoi), ...(x.colis ?? []).map(c => c.suivi)].join(' ')).includes(terme)
     );
   });
   if (file) lignes.sort((a, b) => Date.parse(depuis(a)) - Date.parse(depuis(b)));
@@ -215,7 +230,6 @@ function Tableau({ equipe, trade }: { equipe: Equipe; trade: ReturnType<typeof u
   // Aucune copie des pièces, seulement les identifiants de versions examinées
   // pour ce dossier. Le changement de personne ou de droits réinitialise la revue.
   const examens = useMemo<Versions>(() => ({}), [d?.uid, d?.test, equipe.role, equipe.justificatifsActifs]);
-  const ongletCourant = d && (d.test || !d.contact) && tab === 'mail' ? 'action' : tab;
   const index = lignes.findIndex((x) => x.uid === d?.uid);
   const suivante = lignes[index + 1] ?? (lignes.length > 1 ? lignes[0] : null);
   const bloque = attenteEnvoi || trade.chargement;
@@ -266,7 +280,7 @@ function Tableau({ equipe, trade }: { equipe: Equipe; trade: ReturnType<typeof u
     filtrer(f);
     select(undefined);
     deplier(false);
-    onglet(f === 'relance' ? 'mail' : 'action');
+    onglet(f === 'relance' ? 'contact' : 'action');
     tourner(n);
     signaler('');
     notifier('');
@@ -287,7 +301,6 @@ function Tableau({ equipe, trade }: { equipe: Equipe; trade: ReturnType<typeof u
     try {
       await trade.appliquer(d, op);
       saisies.current.delete(d.uid + '-' + d.rev);
-      courriels.current.delete(d.uid + '-' + d.rev);
       notifier((d.test ? 'Test · ' : '') + (evenements[op.action] || libelle));
     } catch (e) {
       signaler(e instanceof Error ? e.message : 'Action non confirmée. Vérifiez le dossier.');
@@ -428,31 +441,27 @@ function Tableau({ equipe, trade }: { equipe: Equipe; trade: ReturnType<typeof u
                   <button
                     className="df-select"
                     disabled={attenteEnvoi}
-                    aria-label={'Dossier ' + x.id}
-                    onClick={() => ouvrir(x, filtre === 'relance' ? 'mail' : 'action')}
+                    aria-label={'Dossier ' + x.id + ' · ' + x.nom + ' · ' + etatVisible(x)}
+                    aria-current={x.uid === d?.uid ? 'true' : undefined}
+                    onClick={() => ouvrir(x, filtre === 'relance' ? 'contact' : 'action')}
                   >
                     <span className="df-avatar">{initiales(x.nom)}</span>
                     <span>
                       <b>{x.nom}</b>
-                      <small>{file ? priorite(x) : statut(x)}</small>
-                      <small>{volumeDeclare(x)}</small>
-                      <small>{x.id}</small>
+                      <StatutListe d={x} prioritaire={file} />
+                      <small>{volumeDeclare(x)} · {x.id}</small>
                     </span>
-                    {file ? (
-                      <time title="Temps à cette étape">{attente(x)}</time>
-                    ) : (
-                      <ChevronRight size={15} />
-                    )}
+                    {file && <time title="Temps à cette étape">{attente(x)}</time>}
                   </button>
                   <div className="df-quick">
-                    {ongletsPour(x).map(([cle, titre, I]) => (
+                    {raccourcis.map(([cle, titre, I]) => (
                       <button
                         type="button"
                         disabled={attenteEnvoi}
                         key={cle}
                         title={titre}
                         aria-label={titre + ' · ' + x.id}
-                        aria-pressed={x.uid === d?.uid && ongletCourant === cle}
+                        aria-pressed={x.uid === d?.uid && tab === cle}
                         onClick={() => ouvrir(x, cle)}
                       >
                         <I size={16} />
@@ -508,17 +517,19 @@ function Tableau({ equipe, trade }: { equipe: Equipe; trade: ReturnType<typeof u
               <div className="df-person">
                 <span className="df-avatar">{initiales(d.nom)}</span>
                 <div>
-                  <b>{d.nom}</b>
+                  {d.contact && d.nom === d.contact ? <Copier texte={d.nom}/> : <b>{d.nom}</b>}
                   <small>
-                    {d.id} · {date(d.cree)}{d.externe && ' · Formulaire du site'}{d.test && ' · Test'}
+                    {d.id} · {date(d.cree)}{d.test && ' · Test'}
                   </small>
                 </div>
               </div>
-              <Suivi d={d} />
-              <div className="df-tabs" style={d.test || !d.contact ? { gridTemplateColumns: 'repeat(4, minmax(0, 1fr))' } : undefined}>
-                {ongletsPour(d).map(([k, t, I]) => (
+              {statutEtiquette(d)
+                ? <div className="df-stopped"><TicketX size={17} />{statutEtiquette(d)}</div>
+                : <Suivi d={d} />}
+              <div className="df-tabs" role="group" aria-label="Vue du dossier">
+                {onglets.map(([k, t, I]) => (
                   <button
-                    aria-pressed={k === ongletCourant}
+                    aria-pressed={k === tab}
                     disabled={attenteEnvoi}
                     key={k}
                     onClick={() => ouvrir(d, k)}
@@ -530,7 +541,7 @@ function Tableau({ equipe, trade }: { equipe: Equipe; trade: ReturnType<typeof u
               </div>
               {message && <small role="status">{message}</small>}
               {erreur && <p role="alert">{erreur}</p>}
-              {ongletCourant === 'action' ? (
+              {tab === 'action' ? (
                 <Traitement
                   key={[d.rev, d.etape, d.choix, equipe.role, equipe.carteActive, equipe.justificatifsActifs, d.credit].join('-')}
                   d={d}
@@ -540,18 +551,17 @@ function Tableau({ equipe, trade }: { equipe: Equipe; trade: ReturnType<typeof u
                   saisies={saisies.current}
                   bloque={bloque}
                   executer={executer}
-                  ecrire={() => ouvrir(d, 'mail')}
                   voirColis={() => ouvrir(d, 'colis')}
                 />
               ) : (
                 <Details
-                  key={d.rev + '-' + ongletCourant}
+                  key={d.rev + '-' + tab}
                   d={d}
-                  tab={ongletCourant}
-                  messages={courriels.current}
+                  tab={tab}
                   aller={(t) => ouvrir(d, t)}
                 />
               )}
+              {tab === 'action' && <Journal d={d} />}
               {file && (
                 <div className="df-next">
                   <small>
@@ -561,7 +571,7 @@ function Tableau({ equipe, trade }: { equipe: Equipe; trade: ReturnType<typeof u
                     <button
                       className="df-text"
                       disabled={bloque}
-                      onClick={() => ouvrir(suivante, filtre === 'relance' ? 'mail' : 'action')}
+                      onClick={() => ouvrir(suivante, filtre === 'relance' ? 'contact' : 'action')}
                     >
                       Dossier suivant <ChevronRight size={15} />
                     </button>
@@ -576,136 +586,103 @@ function Tableau({ equipe, trade }: { equipe: Equipe; trade: ReturnType<typeof u
   );
 }
 
-function Details({
-  d,
-  tab,
-  messages,
-  aller,
-}: {
-  d: Fiche;
-  tab: Onglet;
-  messages: Map<string, string>;
-  aller: (t: Onglet) => void;
-}) {
-  const cle = d.uid + '-' + d.rev;
-  const texte = relancer(d)
-    ? d.etape === 'offre'
-      ? 'Avez-vous pu consulter notre proposition dans votre espace vendeur ?'
-      : d.etape === 'fiche'
-        ? 'Nous avons bien reçu votre colis. Pourriez-vous nous transmettre la fiche manquante ?'
-        : 'Avez-vous pu déposer votre colis auprès du transporteur ?'
-    : '';
-  const [message, modifier] = useState(
-    messages.get(cle) ?? ['Bonjour ' + d.nom + ',', '', texte, '', 'L’équipe Trade or Cash'].join('\n'),
-  );
-  if (tab === 'contact')
-    return (
-      <div className="df-pane">
-        <h3>Coordonnées</h3>
-        {d.contact && <Copier texte={d.contact} />}
-        {(d.details.adresse || d.details.cp || d.details.ville) && (
-          <p>
-            {d.details.adresse}
-            {d.details.adresse && (d.details.cp || d.details.ville) && <br />}
-            {d.details.cp} {d.details.ville}
-          </p>
-        )}
-        <small>
-          {d.premier ? 'Première demande' : 'Demandes précédentes'}
-          {d.canal ? ' · ' + d.canal : ''}
-        </small>
-        {!d.test && !!d.contact && (
-          <button className="df-text" onClick={() => aller('mail')}>
-            Écrire au vendeur <ArrowUpRight size={15} />
-          </button>
-        )}
-      </div>
-    );
-  if (tab === 'mail' && !d.test && d.contact)
-    return (
-      <div className="df-pane">
-        <h3>Écrire au vendeur</h3>
-        <Copier texte={d.contact} />
-        <label>
-          Message
-          <textarea
-            rows={6}
-            value={message}
-            maxLength={1200}
-            onChange={(ev) => {
-              modifier(ev.target.value);
-              messages.set(cle, ev.target.value);
-            }}
-          />
-        </label>
-        <small>
-          Cet e-mail est un brouillon. Envoyez-le depuis votre messagerie.
-        </small>
-        {message.trim() && /^[^\s@?&#:%,;]+@[^\s@?&#:%,;]+$/.test(d.contact) && (
-          <a
-            className="df-primary"
-            href={
-              'mailto:' +
-              encodeURIComponent(d.contact).replace('%40', '@') +
-              '?subject=' +
-              encodeURIComponent('Trade or Cash · ' + d.id) +
-              '&body=' +
-              encodeURIComponent(message)
-            }
-          >
-            Ouvrir ma messagerie <ArrowUpRight size={16} />
-          </a>
-        )}
-      </div>
-    );
-  if (tab === 'colis') {
-    const lot = lotSuivi(d);
-    return (
-      <div className="df-pane">
-        <h3>{lot ? 'Suivi des colis' : 'Suivi du colis'}</h3>
-        {lot && <SuiviColis lot={lot} d={d} />}
-        {statutEtiquette(d) && <p>Ne pas utiliser cette étiquette. Le numéro reste disponible pour vérification.</p>}
-        {Object.entries(d.envoi).filter(([k, val]) =>
-          typeof val === 'string' && !(lot && (/^aller(?:_\d+)?$/.test(k) || k === 'transport')),
-        ).map(([k, val]) => (
-          <div key={k}>
-            <small>{/^aller_\d+$/.test(k) ? 'Envoi initial · colis ' + k.split('_')[1] : libelles[k] || 'Suivi'}</small>
-            <Copier texte={val} />
-          </div>
-        ))}
-        {!lot && !Object.keys(d.envoi).length && <p>Aucun numéro de suivi enregistré.</p>}
-        {d.etiquetteRecue && <p>{lot ? 'Étiquettes reçues' : 'Étiquette reçue'} · {date(d.etiquetteRecue)}</p>}
-        {d.depotDeclare && <p>Dépôt déclaré par le vendeur · {date(d.depotDeclare)}</p>}
-        {d.recu && <p>{lot ? 'Lot reçu par l’équipe' : 'Colis reçu'} · {date(d.recu)}</p>}
-        <button className="df-text" onClick={() => aller('action')}>
-          {suiviManquant(d) ? 'Compléter le suivi' : 'Voir le traitement'} <ChevronRight size={15} />
-        </button>
-      </div>
-    );
-  }
+function Contact({ d }: { d: Fiche }) {
+  const { adresse, complement, cp, ville } = d.details;
+  const tel = typeof d.details.tel === 'string' ? d.details.tel.trim() : '';
+  const adressePostale = [adresse, complement, [cp, ville].filter(Boolean).join(' ')].filter(Boolean).join('\n');
+  const numero = tel.replace(/[\s.()-]/g, '');
+  const email = !d.test && /^[^\s@?&#:%,;]+@[^\s@?&#:%,;]+$/.test(d.contact)
+    ? 'mailto:' + encodeURIComponent(d.contact).replace('%40', '@') + '?subject=' + encodeURIComponent('Trade or Cash · ' + d.id)
+    : undefined;
+  const appel = !d.test && numero && /^\+?[0-9]{6,15}$/.test(numero) ? 'tel:' + numero : undefined;
   return (
     <div className="df-pane">
-      <h3>Journal du dossier</h3>
-      {d.historique?.length ? (
-        <ol className="df-lines">
-          {[...d.historique].reverse().map((h, i) => (
-            <li key={i}>
-              <span>
-                {h.action === 'decision' && d.choix
-                  ? reponseVendeur(d)
-                  : h.action === 'etiquette' && portVendeur(d)
-                  ? 'Fiche de reprise prête'
-                  : d.externe && h.action === 'etiquette'
-                  ? etapesExternes.attente
-                  : evenements[h.action] || noms[h.etat as Etape] || 'Mise à jour'}
-              </span>
-              <small>{date(h.date)}</small>
-            </li>
-          ))}
-        </ol>
-      ) : (
-        <p>Aucun événement disponible.</p>
+      <dl className="df-coordinates">
+        {d.contact && d.contact !== d.nom && <div><dt>E-mail</dt><dd><Copier texte={d.contact} /></dd></div>}
+        {tel && <div><dt>Téléphone</dt><dd><Copier texte={tel} /></dd></div>}
+        {adressePostale && <div><dt>Adresse</dt><dd><Copier texte={adressePostale} /></dd></div>}
+      </dl>
+      {!d.contact && !tel && !adressePostale && <p>Aucune coordonnée enregistrée.</p>}
+      {(email || appel) && <div className="df-contact-links">
+        {email && <a className="df-secondary" href={email}><Mail size={15} />Écrire<ArrowUpRight size={14} /></a>}
+        {appel && <a className="df-secondary" href={appel}><Phone size={15} />Appeler</a>}
+      </div>}
+      <small>
+        {d.premier ? 'Première demande' : 'Vendeur déjà connu'}
+        {d.externe && ' · Formulaire du site'}{d.canal && ' · ' + sourceDe(d)}
+      </small>
+    </div>
+  );
+}
+
+function Details({ d, tab, aller }: { d: Fiche; tab: Onglet; aller: (t: Onglet) => void }) {
+  if (tab === 'contact') return <Contact d={d} />;
+  const lot = lotSuivi(d);
+  const point = pointTransport(d);
+  const depot = action(d, 'depot');
+  const etat = d.recu ? 'Reçu par l’équipe'
+    : point?.etat || (depot || d.etape === 'transit' ? 'En transit'
+      : d.depotDeclare ? 'Dépôt déclaré par le vendeur'
+      : d.etiquetteRecue ? 'Étiquette reçue par le vendeur'
+      : d.etape === 'etiquette' ? 'Documents en préparation' : 'Aucun scan disponible');
+  const instant = d.recu || (point ? point.date
+    : depot || (d.etape === 'attente' && (d.depotDeclare || d.etiquetteRecue)));
+  const numero = Object.entries(d.envoi).filter(([k, val]) =>
+    typeof val === 'string' && k !== 'transport' && !(lot && /^aller(?:_\d+)?$/.test(k)),
+  );
+  return (
+    <div className="df-pane">
+      {lot ? <SuiviColis lot={lot} d={d} /> : (
+        <>
+          {!statutEtiquette(d) && (
+            <div className="df-shipment">
+              <h3>{etat}</h3>
+              {instant && <small>{point && 'Dernier scan · '}{date(instant)}</small>}
+            </div>
+          )}
+          {statutEtiquette(d) && <p>Cette étiquette ne doit plus être utilisée.</p>}
+        </>
+      )}
+      {!!numero.length && <dl className="df-coordinates">
+        {numero.map(([k, val]) => (
+          <div key={k}>
+            <dt>{/^aller_\d+$/.test(k) ? 'Colis ' + k.split('_')[1] : k === 'aller' ? 'N° de suivi' : libelles[k] || 'Suivi'}</dt>
+            <dd><Copier texte={val} /></dd>
+          </div>
+        ))}
+      </dl>}
+      {lot && d.recu && <p>Lot reçu par l’équipe · {date(d.recu)}</p>}
+      {!lot && !d.recu && d.depotDeclare && (point || depot) && <small>Dépôt déclaré par le vendeur · {date(d.depotDeclare)}</small>}
+      {suiviManquant(d) && !statutEtiquette(d) && (
+        <button className="df-text" onClick={() => aller('action')}>
+          Compléter le suivi <ChevronRight size={15} />
+        </button>
       )}
     </div>
+  );
+}
+
+function Journal({ d }: { d: Fiche }) {
+  if (!d.historique?.length) return null;
+  return (
+    <details className="df-journal">
+      <summary><History size={16}/>Journal du dossier<ChevronRight size={16}/></summary>
+      <ol className="df-lines">
+        {[...d.historique].reverse().map((h, i) => (
+          <li key={i}>
+            <span>
+              {h.action === 'decision' && d.choix
+                ? reponseVendeur(d)
+                : h.action === 'etiquette' && portVendeur(d)
+                ? 'Fiche de reprise prête'
+                : d.externe && h.action === 'etiquette'
+                ? etapesExternes.attente
+                : evenements[h.action] || noms[h.etat as Etape] || 'Mise à jour'}
+            </span>
+            <small>{date(h.date)}</small>
+          </li>
+        ))}
+      </ol>
+    </details>
   );
 }
