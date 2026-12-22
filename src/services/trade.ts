@@ -3,7 +3,7 @@ import { useMoi } from '../auth/Porte';
 import { supabase } from '../auth/supabase';
 import { useModules } from '../Modules';
 import { dossiersActifs, urlEquipe } from './rachats';
-import { nomVendeur, volumeValide } from './tradeMesures';
+import { dossiersDuMode, nomVendeur, volumeValide } from './tradeMesures';
 import { verifierOperation, peutExaminer, referenceValide } from './traitementTrade';
 export { peutExaminer, piecesRequises, referenceValide } from './traitementTrade';
 
@@ -121,6 +121,8 @@ export type Fiche = Dossier & {
     nom: string;
     prenom?: string;
     nomEquipe?: string;
+    usage_interne?: string | null;
+    test?: boolean;
     complement?: string;
     tel?: string;
     pointTransport?: { phase: string; date: string; suivi: string };
@@ -208,8 +210,9 @@ function equipe(valeur: unknown): Equipe {
   ) {
     throw new ErreurDossier('Les dossiers reçus sont incomplets. Réessayez dans quelques instants.');
   }
-  for (const d of x.dossiers) if (d.offre) calcul(d.offre.lignes);
-  return { ...x, dossiers: x.dossiers.map(d => ({ ...d, nom: nomVendeur(d) })) };
+  const dossiers = dossiersDuMode(x.dossiers);
+  for (const d of dossiers) if (d.offre) calcul(d.offre.lignes);
+  return { ...x, dossiers: dossiers.map(d => ({ ...d, nom: nomVendeur(d) })) };
 }
 
 // Ne jamais rediriger le jeton vers une URL fournie par le client ou déduite d’un dossier.
