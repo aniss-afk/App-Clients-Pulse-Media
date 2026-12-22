@@ -122,7 +122,7 @@ export type Fiche = Dossier & {
     adresse: string;
     ecart: string | null;
     mode: string;
-    nombre: number | null;
+    nombre?: number | null;
     source?: string;
     nb_ex?: number;
     nb_ar?: number;
