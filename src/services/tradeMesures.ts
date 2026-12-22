@@ -25,7 +25,8 @@ export function quantiteDeclaree(f: Fiche) {
 }
 export function portVendeur(f: Fiche) {
   const n = quantiteDeclaree(f);
-  return n != null && n < 20;
+  return n != null ? n < 20 :
+    f.externe === true && f.details.source === 'direct' && f.details.volume === '-20' && f.portVendeur === true;
 }
 
 // Les tranches historiques ne peuvent pas être additionnées aux quantités déclarées.
