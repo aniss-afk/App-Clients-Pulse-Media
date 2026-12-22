@@ -61,7 +61,7 @@ function LigneColis({ colis, declare }: { colis: Colis; declare: boolean }) {
   return (
     <li data-etat={colis.etat}>
       <div>
-        <b>Colis {colis.rang}</b> · {colis.nombre.toLocaleString('fr-FR')} {colis.nombre > 1 ? 'cartes' : 'carte'}
+        <b>Colis {colis.rang}</b> · {colis.plafond && 'jusqu’à '}{colis.nombre.toLocaleString('fr-FR')} {colis.nombre > 1 ? 'cartes' : 'carte'}
         <Copier texte={colis.suivi} />
       </div>
       <div>

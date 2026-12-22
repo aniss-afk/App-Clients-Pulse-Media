@@ -309,3 +309,20 @@ test('Le suivi multi-colis reste groupé et bloque la réception tant qu’un co
     assert.equal(verifierOperation(ancien, reception), undefined);
   }
 });
+
+test('Les tranches du site préservent les quantités inconnues et les frais des petits lots', () => {
+  const tranche: Fiche = { ...externe, lot: '501 à 1 000 cartes',
+    details: { ...externe.details, source: 'direct', volume: '501-1000' } };
+  const petit = { ...tranche, portVendeur: true, lot: 'Moins de 20 cartes',
+    details: { ...tranche.details, volume: '-20' } };
+  const exact = { ...tranche, lot: '3 000 cartes', nombreDeclare: 3000,
+    details: { ...tranche.details, volume: null, nombre: 3000 } };
+  assert.equal(volumeValide(tranche), true);
+  assert.equal(volumeDeclare(tranche), '501 à 1 000 cartes');
+  assert.equal(portVendeur(petit), true);
+  assert.equal(portVendeur({ ...petit, portVendeur: undefined }), false);
+  assert.equal(portVendeur({ ...tranche, portVendeur: true }), false);
+  assert.equal(suiviManquant({ ...petit, etape: 'attente' }), false);
+  assert.deepEqual(totauxDeclares([tranche, petit]), { lots: 0, cartes: 0 });
+  assert.deepEqual(totauxDeclares([tranche, petit, exact]), { lots: 1, cartes: 3000 });
+});

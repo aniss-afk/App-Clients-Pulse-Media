@@ -87,6 +87,7 @@ export function calcul(lignes: Ligne[]) {
 }
 
 export type Colis = {
+  plafond?: boolean;
   rang: number;
   nombre: number;
   poids_g: number;
@@ -101,6 +102,7 @@ export type Fiche = Dossier & {
   uid: string;
   externe?: boolean;
   nombreDeclare?: number;
+  portVendeur?: boolean;
   colis?: Colis[];
   test?: boolean;
   lie?: boolean;
