@@ -9,11 +9,14 @@ export function dossiersDuMode(dossiers: Fiche[], tests = false) {
   );
 }
 
+const estImportHistorique = (f: Fiche) =>
+  f.externe === true && ['make', 'notification', 'shopify'].includes(f.details.source ?? '');
+
 // Un import historique contenait parfois seulement le mot « Vendeur ».
 // Ne jamais reconstituer une identité à partir d’une adresse électronique.
 export function nomVendeur(f: Fiche) {
   const net = (x: unknown) => typeof x === 'string' ? x.trim().replace(/\s+/gu, ' ') : '';
-  const archive = f.externe === true && ['make', 'notification', 'shopify'].includes(f.details.source ?? '');
+  const archive = estImportHistorique(f);
   const nom = net(f.details.nom) || net(f.nom);
   const prenom = net(f.details.prenom);
   if (nom && (!archive || nom.toLocaleLowerCase('fr-FR') !== 'vendeur')) {
@@ -125,6 +128,17 @@ const horloge = new Intl.DateTimeFormat('fr-FR', {
 });
 export const jourLocal = (iso: string) => calendrier.format(new Date(iso));
 export const heureLocale = (iso: string) => horloge.format(new Date(iso));
+// Les imports SQL 007 et 008 ont copié la date civile sur la création
+// et l’étape initiale. Un vrai point de transport reste horodaté.
+export function jourImporte(f: Fiche, instant = f.cree, action = 'demande') {
+  if (!estImportHistorique(f) || !['demande', 'etiquette', 'depot', 'reception'].includes(action)) return;
+  const creation = Date.parse(f.cree);
+  if (!Number.isFinite(creation) || Date.parse(instant) !== creation || creation % 60_000 !== 0) return;
+  // Date.parse ignore les décimales au-delà des millisecondes.
+  if ([f.cree, instant].some((v) => /\.\d*[1-9]/.test(v)) || heureLocale(f.cree) !== '00:00') return;
+  return jourLocal(f.cree);
+}
+
 export const dansPlage = (plage: PlageTrade, iso?: string | null) => {
   if (!iso) return false;
   const date = jourLocal(iso);

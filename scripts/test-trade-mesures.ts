@@ -11,6 +11,7 @@ import {
   bilanLots,
   etatColis,
   etatExpedition,
+  jourImporte,
   lotEnCours,
   statutExterne,
   portVendeur,
@@ -381,6 +382,32 @@ test('Le nom affiché reste celui du dossier et une adresse ne sert jamais à de
   assert.equal(nomVendeur({ ...ancien, details }), 'Sam Laurent');
   assert.equal(nomVendeur({ ...ancien, details: { ...details, nom: 'Sam Laurent' } }), 'Sam Laurent');
   assert.equal(nomVendeur({ ...ancien, contact: '' }), ancien.id);
+});
+
+test('Date seule pour un import à minuit exact à Paris, en hiver et en été', () => {
+  for (const source of ['make', 'notification', 'shopify']) {
+    const f = { ...externe, details: { ...externe.details, source }, cree: '2026-12-21T23:00:00.000Z' };
+    assert.equal(jourImporte(f), '2026-12-22');
+    assert.equal(jourImporte({ ...f, cree: '2026-07-14T22:00:00Z' }), '2026-07-15');
+    assert.equal(jourImporte({ ...f, cree: '2026-07-15T00:00:00+02:00' }), '2026-07-15');
+    assert.equal(jourImporte({ ...f, externe: false }), undefined);
+    for (const cree of ['2026-12-22T00:00:00Z', '2026-12-21T23:00:01Z', '2026-12-21T23:00:00.000001Z'])
+      assert.equal(jourImporte({ ...f, cree }), undefined);
+  }
+  for (const source of ['direct', undefined, 'inconnue'])
+    assert.equal(jourImporte({ ...externe, details: { ...externe.details, source },
+      cree: '2026-12-21T23:00:00Z' }), undefined);
+});
+
+test('Le journal conserve les heures hors import et les scans, même à minuit', () => {
+  const d = { ...externe, cree: '2026-12-21T23:00:00Z', details: { ...externe.details, source: 'make' } };
+  for (const action of ['demande', 'etiquette', 'depot', 'reception']) {
+    assert.equal(jourImporte(d, '2026-12-22T00:00:00+01:00', action), '2026-12-22');
+    assert.equal(jourImporte(d, '2026-12-22T23:00:00Z', action), undefined);
+    assert.equal(jourImporte(d, '2026-12-21T23:00:00.100Z', action), undefined);
+  }
+  for (const action of ['livraison_transporteur', 'depot_declare', 'comptage', 'etiquette_recue'])
+    assert.equal(jourImporte(d, d.cree, action), undefined);
 });
 
 test('Aperçu de la demande, tranche ou quantité déclarée, jamais la borne de transport', () => {

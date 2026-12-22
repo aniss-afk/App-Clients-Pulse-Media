@@ -26,7 +26,7 @@ import {
 } from 'lucide-react';
 import {
   action, apercuDemande, canalApercu, dossiersDuMode, etatColis, etatsColis, type EtatColis,
-  etapesExternes, lotEnCours, lotSuivi, nomApercu, nomCanal, pointTransport, portVendeur, statutEtiquette, volumeDeclare,
+  etapesExternes, jourImporte, lotEnCours, lotSuivi, nomApercu, nomCanal, pointTransport, portVendeur, statutEtiquette, volumeDeclare,
 } from '../services/tradeMesures';
 import { reponseVendeur, suiviManquant } from '../services/traitementTrade';
 import { Titre } from '../ui/qg';
@@ -79,6 +79,17 @@ function StatutListe({ d, prioritaire }: { d: Fiche; prioritaire: boolean }) {
 function Avatar({ nom }: { nom?: string }) {
   return <span className="df-avatar" aria-hidden="true">{nom ? initiales(nom) : <UserRound size={16} />}</span>;
 }
+const dateSeule = new Intl.DateTimeFormat('fr-FR', {
+  timeZone: 'Europe/Paris', day: 'numeric', month: 'short', year: 'numeric',
+});
+function DateSource({ d, instant = d.cree, action = 'demande' }: { d: Fiche; instant?: string; action?: string }) {
+  const local = jourImporte(d, instant, action);
+  return (
+    <time dateTime={local ?? instant} title={local ? 'Heure non renseignée' : 'Heure de Paris'}>
+      {local ? dateSeule.format(Date.parse(instant)) : date(instant)}
+    </time>
+  );
+}
 function Apercu({ d, prioritaire }: { d: Fiche; prioritaire: boolean }) {
   const { nom, volume, canal, preference } = apercuDemande(d);
   const contexte = canal ?? preference;
@@ -88,7 +99,7 @@ function Apercu({ d, prioritaire }: { d: Fiche; prioritaire: boolean }) {
       <span>
         <b>{nom || d.id}</b>
         <small className="df-info">
-          <time dateTime={d.cree} title="Demande reçue · heure de Paris">{date(d.cree)}</time>
+          <DateSource d={d} />
           {contexte && <span title={canal ? 'Acquisition' : 'Préférence du vendeur'}>{contexte}</span>}
         </small>
         <StatutListe d={d} prioritaire={prioritaire} />
@@ -556,7 +567,7 @@ function Tableau({ equipe, trade }: { equipe: Equipe; trade: ReturnType<typeof u
                 <Avatar nom={nom} />
                 <div>
                   <b>{nom || d.id}</b>
-                  <small>{nom && d.id + ' · '}{date(d.cree)}</small>
+                  <small>{nom && d.id + ' · '}<DateSource d={d} /></small>
                 </div>
               </div>
               {statutEtiquette(d)
@@ -674,7 +685,12 @@ function Details({ d, tab, aller }: { d: Fiche; tab: Onglet; aller: (t: Onglet) 
           {!statutEtiquette(d) && (
             <div className="df-shipment">
               <h3>{etat}</h3>
-              {instant && <small>{point && 'Dernier scan · '}{date(instant)}</small>}
+              {instant && <small>
+                {point && 'Dernier scan · '}
+                {!d.recu && !point && depot
+                  ? <DateSource d={d} instant={depot} action="depot" />
+                  : date(instant)}
+              </small>}
             </div>
           )}
           {statutEtiquette(d) && <p>Cette étiquette ne doit plus être utilisée.</p>}
@@ -716,7 +732,7 @@ function Journal({ d }: { d: Fiche }) {
                 ? etapesExternes.attente
                 : evenements[h.action] || noms[h.etat as Etape] || 'Mise à jour'}
             </span>
-            <small>{date(h.date)}</small>
+            <small><DateSource d={d} instant={h.date} action={h.action} /></small>
           </li>
         ))}
       </ol>
