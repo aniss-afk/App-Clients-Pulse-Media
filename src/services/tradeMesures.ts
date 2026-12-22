@@ -52,6 +52,13 @@ export const etapesExternes = {
   transit: 'En transit',
   compter: 'Colis reçu',
 } as const;
+// L'annulation concerne l’étiquette, pas le dossier. Une réception vérifiée
+// ou un passage en transit reste prioritaire sur l’état de l’ancienne étiquette.
+export function statutEtiquette(f: Fiche) {
+  if (f.etape !== 'attente') return;
+  if (f.etatEtiquette === 'annulee') return 'Étiquette annulée';
+  if (f.etatEtiquette === 'suspendue') return 'Étiquette suspendue';
+}
 export function statutExterne(f: Fiche) {
   if (f.externe && f.etape === 'attente' && portVendeur(f)) return 'Fiche prête';
   if (f.externe) return etapesExternes[f.etape as keyof typeof etapesExternes];
@@ -110,6 +117,11 @@ export function estRecu(f: Fiche) {
 }
 export function etatExpedition(f: Fiche) {
   if (f.externe && f.etape === 'etiquette') return null;
+  const etat = statutEtiquette(f);
+  if (etat) {
+    const evenement = f.etatEtiquette === 'annulee' ? 'etiquette_annulee' : 'annulation_demandee';
+    return { date: action(f, evenement) ?? f.modifie, etat, suivi: f.envoi.aller };
+  }
   if (f.externe && f.etape === 'attente' && !f.depotDeclare && !f.etiquetteRecue) {
     const date = action(f, 'etiquette') ?? f.historique?.find((h) => h.etat === 'attente')?.date;
     return { date: date ?? f.modifie, etat: portVendeur(f) ? 'Dépôt attendu' : etapesExternes.attente, suivi: f.envoi.aller };

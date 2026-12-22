@@ -47,6 +47,7 @@ import {
   periodesTrade,
   plageTrade,
   reglement,
+  statutEtiquette,
   valeurCanal,
   portVendeur,
   totauxDeclares,
@@ -286,12 +287,13 @@ const etapesMake = [
 function Parcours({ f }: { f: Fiche }) {
   const ref = useRef<HTMLOListElement>(null);
   const retour = f.etape === 'retour' || ecarts(f);
+  const etiquette = statutEtiquette(f);
   const sequence = [
     ...(f.externe ? [['Demande', ClipboardCheck, true] as const] : []),
     [
-      portVendeur(f) ? 'Fiche' : 'Étiquette',
+      etiquette ?? (portVendeur(f) ? 'Fiche' : 'Étiquette'),
       portVendeur(f) ? ClipboardCheck : Ticket,
-      !!(f.envoi.aller || action(f, 'etiquette') || action(f, 'fiche_prete') || (f.externe && f.etape !== 'etiquette')),
+      !etiquette && !!(f.envoi.aller || action(f, 'etiquette') || action(f, 'fiche_prete') || (f.externe && f.etape !== 'etiquette')),
     ],
     ['Colis envoyé', Truck, !!(action(f, 'depot') || estRecu(f))],
     ['Colis reçu', PackageCheck, !!estRecu(f)],

@@ -1,5 +1,5 @@
 import { noms, type Fiche, type Etape } from '../services/trade';
-import { etapesExternes, portVendeur, statutExterne } from '../services/tradeMesures';
+import { etapesExternes, portVendeur, statutEtiquette, statutExterne } from '../services/tradeMesures';
 import { reponseVendeur, suiviManquant } from '../services/traitementTrade';
 
 const fr = new Intl.DateTimeFormat('fr-FR', {
@@ -36,9 +36,11 @@ export const traiter = (d: Fiche) =>
 export const relancer = (d: Fiche) =>
   !d.test && !!d.contact &&
   !expire(d) &&
-  ((d.etape === 'attente' && !d.depotDeclare && !suiviManquant(d) && heures(d) >= 48) ||
+  ((d.etape === 'attente' && !d.etatEtiquette && !d.depotDeclare && !suiviManquant(d) && heures(d) >= 48) ||
     (['offre', 'fiche'].includes(d.etape) && heures(d) >= 24));
 export function statut(d: Fiche) {
+  const etiquette = statutEtiquette(d);
+  if (etiquette) return etiquette;
   if (d.etape === 'attente' && d.depotDeclare) return 'Dépôt à vérifier';
   if (d.etape === 'attente' && d.etiquetteRecue) return 'Étiquette reçue';
   if (d.etape === 'etiquette' && d.details.source === 'direct') return 'Documents en préparation';
@@ -75,6 +77,8 @@ export const priorite = (d: Fiche) =>
 export const evenements: Record<string, string> = {
   demande: 'Demande reçue',
   etiquette: 'Étiquette enregistrée',
+  annulation_demandee: 'Étiquette suspendue · annulation demandée',
+  etiquette_annulee: 'Étiquette annulée',
   fiche_prete: 'Fiche de reprise prête',
   suivi: 'Numéro de suivi complété',
   etiquette_recue: 'Étiquette reçue par le vendeur',
@@ -163,6 +167,10 @@ export function libelleGroupe(f: string, dossiers: Fiche[]) {
     return dossiers.some((d) => !d.externe && d.etape === f) ? 'Réception / expertise' : etapesExternes.compter;
   if (f !== 'etiquette' && f !== 'attente') return null;
   const groupe = dossiers.filter((d) => d.etape === f);
+  if (groupe.some(statutEtiquette)) {
+    const libelle = statutEtiquette(groupe[0]);
+    return libelle && groupe.every((d) => statutEtiquette(d) === libelle) ? libelle : 'Étiquettes et dépôts';
+  }
   if (groupe.some(portVendeur)) return f === 'etiquette' ? 'Demandes reçues' : 'Dépôt attendu';
   if (!groupe.some((d) => d.externe)) return null;
   if (groupe.every((d) => d.externe)) return etapesExternes[f];
