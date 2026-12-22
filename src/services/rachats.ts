@@ -1,7 +1,7 @@
 // Le jeton de l'espace marque reste sur son projet Supabase. Le portail
 // vendeur public a sa propre session et ne reçoit jamais ce jeton.
 const projet = 'https://cnyjtqbjzzgblmxqcbzw.supabase.co';
-const titulaire = 'ef878789-580e-41b0-abfe-c7928b525ea3';
+export const titulaire = 'ef878789-580e-41b0-abfe-c7928b525ea3';
 export const urlEquipe = projet + '/functions/v1/toc-vendeurs/api/equipe';
 
 export function accesRachats(

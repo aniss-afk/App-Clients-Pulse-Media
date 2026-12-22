@@ -1,6 +1,8 @@
 import { sourcesReconnexion } from '../src/services/reconnexionGoogle';
 import { resumeGoogle } from '../src/services/relevesGoogle';
 import { mesures } from '../src/services/portefeuille';
+import { pageLecture } from '../src/services/performances';
+import { titulaire as theLuckyHand } from '../src/services/rachats';
 import { aRelierParLaMarque, blocsDisponibles } from '../src/services/blocs';
 import type { VueEnsemble } from '../src/services/vue';
 import assert from 'node:assert/strict';
@@ -23,6 +25,21 @@ const caDe = (periode: Periode, montant = 100): CaJour[] => joursDePeriode(perio
 const pubDe = (periode: Periode, plateforme: Plateforme = 'meta', depense = 20): MetriqueJour[] => joursDePeriode(periode).map(date => ({date,plateforme,depense,impressions:100,clics:10,conversions:2,revenuAttribue:100}));
 let n=0;
 function test(titre: string, verifier: () => void) { verifier(); n++; console.log(`✓ ${titre}`); }
+
+test('Lecture de The Lucky Hand, priorité à l’accueil mesuré puis au choix explicite', () => {
+  const produit = { page: '/products/article', vues: 75, atteint_25: 53, atteint_50: 42, atteint_75: 22, atteint_90: 11 };
+  const accueil = { ...produit, page: '/', vues: 64 };
+  const pages = [produit, accueil];
+  assert.deepEqual(pageLecture(pages, '', theLuckyHand, true), { selection: accueil, avecCapture: true });
+  assert.deepEqual(pageLecture(pages, produit.page, theLuckyHand, true), { selection: produit, avecCapture: false });
+  assert.deepEqual(pageLecture([produit], '/', theLuckyHand, true), { selection: produit, avecCapture: false });
+  assert.equal(pageLecture([], '/', theLuckyHand, true), null);
+  assert.equal(pageLecture(pages, '/', theLuckyHand, false), null);
+  for (const id of ['autre-marque', undefined, null]) {
+    assert.deepEqual(pageLecture(pages, '', id, true), { selection: produit, avecCapture: false });
+    assert.deepEqual(pageLecture(pages, '/', id, true), { selection: accueil, avecCapture: false });
+  }
+});
 
 test('Reconnexion Google sans choix modifiable, pour les seules sources présentes', () => {
   const ads = { id: '1234567890', nom: 'Publicité' };

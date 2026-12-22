@@ -1,9 +1,18 @@
 import type { Tronc, VueEnsemble } from './vue';
 import type { Agregats } from './agregats';
+import { titulaire as theLuckyHand } from './rachats';
 
 export const chiffre = (n: unknown): n is number => typeof n === 'number' && Number.isFinite(n);
 export const diviser = (n: number | null, base: number | null) =>
   chiffre(n) && chiffre(base) && base > 0 ? n / base : null;
+
+/** Uniquement sur l’accueil mesuré de The Lucky Hand, jamais sur une autre boutique. */
+export function pageLecture(pages: Agregats['regard'], choix: string, client: string | null | undefined, cro: boolean) {
+  if (!cro || !pages.length) return null;
+  const accueil = client === theLuckyHand ? pages.find(p => p.page === '/') : undefined;
+  const selection = pages.find(p => p.page === choix) ?? accueil ?? pages[0];
+  return { selection, avecCapture: !!accueil && selection === accueil };
+}
 
 const cents = (n: number) => Math.round(n * 100);
 const somme = (a: number | null, b: number | null) => b === null ? a :
