@@ -15,6 +15,8 @@ import {
   volumeDeclare,
   volumesExternes,
   volumeValide,
+  nomVendeur,
+  pointTransport,
 } from '../src/services/tradeMesures';
 import type { Groupe, Jour } from '../src/services/portefeuille';
 import type { Fiche, Equipe, Piece } from '../src/services/trade';
@@ -193,6 +195,26 @@ test('Les quantités déclarées restent distinctes des tranches et du comptage 
   assert.equal(portVendeur({ ...natif, details: { ...natif.details, nombre: 20 } }), false);
 });
 
+test('Un import par tranche sans champ nombre ne masque pas les autres dossiers', () => {
+  const archive = { ...externe, details: { ...externe.details, source: 'make' } };
+  delete archive.details.nombre;
+  const lot = { ...externe, details: { ...externe.details, volume: null, nombre: 130, source: 'direct' } };
+  const dossiers = [archive, lot, archive, archive];
+  assert(dossiers.every(volumeValide));
+  assert.deepEqual(totauxDeclares(dossiers), { cartes: 130, lots: 1 });
+  assert.equal(volumeDeclare(archive), '20 à 100 cartes');
+  assert.equal(portVendeur(archive), false);
+  assert.equal(volumeValide({ ...archive, externe: false }), false);
+  assert.equal(volumeValide({ ...archive, details: { ...archive.details, source: 'direct' } }), false);
+  assert.equal(volumeValide({ ...archive, details: { ...archive.details, nb_ex: 1 } }), false);
+  assert.equal(volumeValide({ ...archive, details: { ...archive.details, volume: null } }), false);
+  assert.equal(volumeValide({ ...archive, details: { ...archive.details, volume: 'inconnu' } }), false);
+  assert.equal(volumeValide({ ...archive, details: { ...archive.details, nb_autres: 5 } }), false);
+  for (const volume of ['-20', '20-100', '100-200', '200-500', '500+']) {
+    assert(volumeValide({ ...archive, details: { ...archive.details, volume } }));
+  }
+});
+
 test('Une ancienne demande sans volume reste lisible et ne crée aucun faux colis', () => {
   const ancienne = { ...externe, lot: 'Volume non précisé', details: { ...externe.details, volume: null } };
   assert.equal(volumeValide(ancienne), true);
@@ -325,4 +347,38 @@ test('Les tranches du site préservent les quantités inconnues et les frais des
   assert.equal(suiviManquant({ ...petit, etape: 'attente' }), false);
   assert.deepEqual(totauxDeclares([tranche, petit]), { lots: 0, cartes: 0 });
   assert.deepEqual(totauxDeclares([tranche, petit, exact]), { lots: 1, cartes: 3000 });
+});
+
+test('Le nom affiché reste celui du dossier et une adresse ne sert jamais à deviner un patronyme', () => {
+  const ancien = { ...externe, nom: 'Vendeur', details: { ...externe.details, source: 'make', nom: 'Vendeur' } };
+  assert.equal(nomVendeur(ancien), ancien.contact);
+  assert.equal(nomVendeur({ ...ancien, details: { ...ancien.details, nomEquipe: '  Ana  Dupont  ' } }), 'Ana Dupont');
+  const details = { ...ancien.details, source: 'direct', prenom: '  Sam  ', nom: 'Laurent', nomEquipe: 'Autre nom' };
+  assert.equal(nomVendeur({ ...ancien, details }), 'Sam Laurent');
+  assert.equal(nomVendeur({ ...ancien, details: { ...details, nom: 'Sam Laurent' } }), 'Sam Laurent');
+  assert.equal(nomVendeur({ ...ancien, contact: '' }), ancien.id);
+});
+
+test('Le dernier mouvement physique reste associé au bon suivi sans annoncer de date de livraison', () => {
+  const suivi = 'ABCDEF012';
+  const base = { ...externe, etape: 'transit' as const, envoi: { aller: suivi } };
+  const colis = (phase: string, numero = suivi) => ({ ...base, details: {
+    ...base.details, pointTransport: { phase, date: reference, suivi: numero },
+  } });
+  assert.equal(pointTransport(colis('dropped'))?.etat, 'Colis déposé');
+  assert.equal(pointTransport(colis('sorted'))?.date, reference);
+  assert.equal(etatExpedition(colis('in_transit'))?.etat, 'En acheminement');
+  assert.equal(pointTransport(colis('in_delivery'))?.etat, 'En cours de livraison');
+  assert.equal(pointTransport(colis('autre')), undefined);
+  assert.equal(pointTransport(colis('sorted', 'AUTRE')), undefined);
+  assert.equal(pointTransport(colis('delivered')), undefined);
+  const livre = { ...colis('delivered'), envoi: { aller: suivi, transport: 'Livré · réception à confirmer' } };
+  assert.equal(pointTransport(livre)?.etat, 'Livré · réception à confirmer');
+  const archive = { ...base, envoi: livre.envoi, historique: [{action: 'livraison_transporteur', date: reference, etat: 'transit'}] };
+  assert.equal(pointTransport(archive)?.etat, 'Livré · réception à confirmer');
+  assert.equal(pointTransport(archive)?.date, undefined);
+  assert.equal(etatExpedition(archive)?.date, reference);
+  assert.equal(pointTransport({ ...livre, recu: reference }), undefined);
+  assert.equal(pointTransport({ ...livre, etape: 'compter' }), undefined);
+  assert.equal(pointTransport({ ...livre, etatEtiquette: 'annulee' }), undefined);
 });

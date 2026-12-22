@@ -6,12 +6,32 @@ export function dossiersDuMode(dossiers: Fiche[], tests = false) {
   return dossiers.filter((f) => (f.test === true) === tests);
 }
 
+// Un import historique contenait parfois seulement le mot « Vendeur ».
+// Ne jamais reconstituer une identité à partir d’une adresse électronique.
+export function nomVendeur(f: Fiche) {
+  const net = (x: unknown) => typeof x === 'string' ? x.trim().replace(/\s+/gu, ' ') : '';
+  const archive = f.externe === true && ['make', 'notification', 'shopify'].includes(f.details.source ?? '');
+  const nom = net(f.details.nom) || net(f.nom);
+  const prenom = net(f.details.prenom);
+  if (nom && (!archive || nom.toLocaleLowerCase('fr-FR') !== 'vendeur')) {
+    if (!prenom || nom === prenom || nom.startsWith(prenom + ' ')) return nom;
+    return prenom + ' ' + nom;
+  }
+  return (archive && net(f.details.nomEquipe)) || net(f.contact) || f.id;
+}
+
 // Une tranche de volume déclarée sur le formulaire historique ne vaut pas comptage.
 export function volumeValide(f: Fiche) {
   const exact = Number.isSafeInteger(f.details.nombre);
   if (f.externe !== true) return (f.externe === undefined || f.externe === false) && exact;
+  // Le premier formulaire Make ne stockait parfois que la tranche. On
+  // accepte l'absence du champ sur ces archives sans inventer un décompte.
+  const trancheSeule = f.details.nombre === undefined && f.details.source === 'make'
+    && typeof f.details.volume === 'string' && ['-20', '20-100', '100-200', '200-500', '500+'].includes(f.details.volume)
+    && f.nombreDeclare == null && f.details.nb_ex == null && f.details.nb_ar == null && f.details.nb_autres == null;
   return typeof f.lot === 'string' && !!f.lot.trim() &&
-    (exact || f.details.nombre === null) && (f.details.volume == null || typeof f.details.volume === 'string');
+    (exact || f.details.nombre === null || trancheSeule) &&
+    (f.details.volume == null || typeof f.details.volume === 'string');
 }
 export function volumeDeclare(f: Fiche) {
   if (f.externe || (f.details.nb_ex != null && f.details.nb_ar != null && f.lot)) return f.lot;
@@ -139,6 +159,35 @@ export function lotEnCours(f: Fiche) {
   if (f.etape === 'attente' || f.etape === 'transit') return lotSuivi(f);
 }
 
+const etapesTransport = new Map([
+  ['dropped', 'Colis déposé'],
+  ['accepted', 'Pris en charge'],
+  ['in_transit', 'En acheminement'],
+  ['sorted', 'Trié par le transporteur'],
+  ['customs', 'En douane'],
+  ['in_delivery', 'En cours de livraison'],
+  ['attempted', 'Tentative de livraison'],
+  ['pup', 'En point de retrait'],
+  ['delivered', 'Livré · réception à confirmer'],
+]);
+
+// L’heure est toujours celle d’un mouvement vérifié. Le transporteur ne
+// fournit aucune échéance de livraison fiable dans cette réponse.
+export function pointTransport(f: Fiche): { etat: string; date?: string } | undefined {
+  if (f.recu || f.etape !== 'transit' || f.etatEtiquette || (f.colis?.length ?? 0) > 1 || f.envoi.aller_2) return;
+  const point = f.details.pointTransport;
+  const livre = f.envoi.transport === 'Livré · réception à confirmer';
+  if (point && point.suivi && point.suivi === f.envoi.aller && Number.isFinite(Date.parse(point.date))
+    && (point.phase === 'delivered') === livre) {
+    const etat = etapesTransport.get(point.phase);
+    if (etat) return { etat, date: point.date };
+  }
+  // L’événement historique indique l’heure d’enregistrement interne,
+  // pas forcément celle du dernier passage du transporteur.
+  if (livre) return { etat: f.envoi.transport };
+  return;
+}
+
 export function etatExpedition(f: Fiche) {
   if (f.externe && f.etape === 'etiquette') return null;
   const etat = statutEtiquette(f);
@@ -155,6 +204,8 @@ export function etatExpedition(f: Fiche) {
     }, f.depotDeclare ?? action(f, 'etiquette') ?? f.cree);
     return { date, etat: lot.etat, suivi: lot.total + ' colis' };
   }
+  const point = pointTransport(f);
+  if (point) return { date: point.date ?? action(f, 'livraison_transporteur') ?? f.modifie, etat: point.etat, suivi: f.envoi.aller };
   if (f.externe && f.etape === 'attente' && !f.depotDeclare && !f.etiquetteRecue) {
     const date = action(f, 'etiquette') ?? f.historique?.find((h) => h.etat === 'attente')?.date;
     return { date: date ?? f.modifie, etat: portVendeur(f) ? 'Dépôt attendu' : etapesExternes.attente, suivi: f.envoi.aller };
