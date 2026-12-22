@@ -669,6 +669,7 @@
 
 .df-person > div { min-width: 0; }
 .df-person small { margin-top: 3px; }
+.df-person time { display: inline; }
 .df-shipment {
   display: flex;
   align-items: center;
