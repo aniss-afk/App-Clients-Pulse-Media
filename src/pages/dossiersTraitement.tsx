@@ -2,8 +2,9 @@ import { useRef, useState } from 'react';
 import { Check, ChevronRight, Plus, Trash2 } from 'lucide-react';
 import { calcul, euros, type Fiche, type Ligne, type Equipe, type Operation, type Reglement, type Versions, type useTrade } from '../services/trade';
 import { reponseVendeur, suiviManquant, verificationRequise } from '../services/traitementTrade';
-import { action, portVendeur, quantiteDeclaree, volumeDeclare } from '../services/tradeMesures';
+import { action, lotEnCours, portVendeur, quantiteDeclaree, volumeDeclare } from '../services/tradeMesures';
 import { date, ecarts, expire, modes, statut } from './dossiersMetier';
+import { BilanColis } from './dossiersColis';
 import { Regler } from './dossiersReglement';
 
 type Brouillon = { lignes: Ligne[]; motif: string; reference: string };
@@ -17,6 +18,7 @@ type Props = {
   bloque: boolean;
   executer: (operation: Operation | Reglement, libelle: string) => Promise<void>;
   ecrire: () => void;
+  voirColis: () => void;
 };
 const nouvelleLigne = (): Ligne => ({ libelle: '', type: 'cote', etat: 'NM', cote: null, nombre: 1 });
 const valide = (v: string) => /^[a-z0-9_-]{6,45}$/i.test(v.trim());
@@ -28,7 +30,7 @@ function total(lignes: Ligne[]) {
   }
 }
 
-export function Traitement({ d, equipe, trade, examens, saisies, bloque, executer, ecrire }: Props) {
+export function Traitement({ d, equipe, trade, examens, saisies, bloque, executer, ecrire, voirColis }: Props) {
   const cle = d.uid + '-' + d.rev;
   const [saisie, editer] = useState<Brouillon>(
     () =>
@@ -46,6 +48,7 @@ export function Traitement({ d, equipe, trade, examens, saisies, bloque, execute
   const validation = useRef<HTMLDivElement>(null);
   const e = d.etape;
   const quantite = quantiteDeclaree(d);
+  const lot = lotEnCours(d);
   const suivis = d.colis?.length ? d.colis : Object.entries(d.envoi)
     .filter(([cle, valeur]) => /^aller(?:_\d+)?$/.test(cle) && typeof valeur === 'string')
     .map(([cle, suivi]) => ({ rang: Number(cle.split('_')[1] ?? 1), nombre: undefined, suivi }));
@@ -210,14 +213,26 @@ export function Traitement({ d, equipe, trade, examens, saisies, bloque, execute
             <p>Envoi à la charge du vendeur. Aucune étiquette prépayée.</p>
           )}
           {suiviManquant(d) && suivi('suivi', 'Compléter le suivi')}
-          {['attente', 'transit'].includes(e) && suivis.map(({ rang, nombre, suivi }) => (
+          {lot && (
+            <>
+              <BilanColis lot={lot} declare={!!d.depotDeclare} />
+              <button className="df-text" onClick={voirColis}>
+                Voir les {lot.total} suivis <ChevronRight size={15} />
+              </button>
+              {lot.complet ? <p>Vérifiez que vous avez bien reçu les {lot.total} colis avant de confirmer.</p>
+                : lot.anomalies ? <p>Vérifiez les suivis concernés dans Sendcloud avant de contacter le vendeur.</p>
+                : d.depotDeclare ? <p>Le vendeur a déclaré le dépôt de tous les colis. Le suivi se met à jour à chaque scan.</p>
+                : <p>La réception du lot pourra être confirmée une fois tous les colis livrés.</p>}
+            </>
+          )}
+          {!lot && ['attente', 'transit'].includes(e) && suivis.map(({ rang, nombre, suivi }) => (
             <p key={rang}>
               {suivis.length > 1 ? 'Colis ' + rang : 'Suivi du colis'}
               {suivis.length > 1 && nombre ? ' · ' + nombre.toLocaleString('fr-FR') + (nombre > 1 ? ' cartes' : ' carte') : ''}
               {' · '}{suivi}
             </p>
           ))}
-          {e === 'attente' && (
+          {!lot && e === 'attente' && (
             <>
               <p>
                 {d.depotDeclare
@@ -231,12 +246,12 @@ export function Traitement({ d, equipe, trade, examens, saisies, bloque, execute
               {bouton('Confirmer le dépôt vérifié', { action: 'depot' }, !suiviManquant(d))}
             </>
           )}
-          {['attente', 'transit'].includes(e) && (
+          {(!lot || lot.complet) && ['attente', 'transit'].includes(e) && (
             <details>
               <summary>{suivis.length > 1 ? 'Enregistrer la réception de tous les colis' : 'Enregistrer la réception'}</summary>
               <div className="df-box">
-                {bouton('Colis reçu avec fiche', { action: 'reception', fiche: true })}
-                {bouton('Colis reçu sans fiche', { action: 'reception', fiche: false })}
+                {bouton(lot ? 'Lot complet avec fiche' : 'Colis reçu avec fiche', { action: 'reception', fiche: true })}
+                {bouton(lot ? 'Lot complet sans fiche' : 'Colis reçu sans fiche', { action: 'reception', fiche: false })}
               </div>
             </details>
           )}

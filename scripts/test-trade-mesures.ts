@@ -8,6 +8,7 @@ import {
   dossiersDuMode,
   bilanLots,
   etatExpedition,
+  lotEnCours,
   statutExterne,
   portVendeur,
   totauxDeclares,
@@ -268,4 +269,43 @@ test('Seuls les responsables habilités peuvent examiner les pièces des dossier
   assert.deepEqual(piecesRequises(trade,[pdf, {...pdf,type:'rib'}]), ['identite']);
   assert(referenceValide('REF-1234'));
   for (const ref of ['ABC', ' ', 'X'.repeat(46), 'ABC123/DEF']) assert(!referenceValide(ref));
+});
+
+test('Le suivi multi-colis reste groupé et bloque la réception tant qu’un colis manque', () => {
+  const d: Fiche = {
+    ...externe,
+    etape: 'attente',
+    details: { ...externe.details, source: 'direct', nombre: 1200 },
+    envoi: { aller: 'SUIVI1', aller_2: 'SUIVI2', aller_3: 'SUIVI3', aller_4: 'SUIVI4' },
+    colis: [
+      { rang: 1, nombre: 300, poids_g: 620, suivi: 'SUIVI1', etat: 'livre', dernierScanLe: '2026-03-31T12:00:00Z' },
+      { rang: 2, nombre: 300, poids_g: 620, suivi: 'SUIVI2', etat: 'depose', scanLe: '2026-03-31T14:00:00Z' },
+      { rang: 3, nombre: 300, poids_g: 620, suivi: 'SUIVI3', etat: 'attente', controleLe: '2026-03-31T15:00:00Z' },
+      { rang: 4, nombre: 300, poids_g: 620, suivi: 'SUIVI4', etat: 'attente' },
+    ],
+  };
+  const reception = { action: 'reception', fiche: true } as const;
+  const lot = lotEnCours(d)!;
+  assert.deepEqual([lot.total, lot.livres, lot.transit, lot.attente, lot.anomalies, lot.complet], [4, 1, 1, 2, 0, false]);
+  assert.deepEqual(etatExpedition(d), { date: '2026-03-31T14:00:00Z', etat: '1 livré sur 4', suivi: '4 colis' });
+  assert.equal(suiviManquant({ ...d, envoi: {} }), false);
+  assert(verifierOperation(d, {action: 'depot'}));
+  assert(verifierOperation(d, reception));
+  for (const etat of ['annule', 'inconnu', undefined] as const) {
+    const incomplet = { ...d, depotDeclare: reference, colis: d.colis!.map(c => c.rang === 4 ? { ...c, etat } : c) };
+    assert.equal(lotEnCours(incomplet)?.anomalies, 1);
+    assert.equal(etatExpedition(incomplet)?.etat, 'Suivi à vérifier');
+    assert(verifierOperation(incomplet, reception));
+  }
+  const livre: Fiche = { ...d, etape: 'transit', colis: d.colis!.map(c => ({ ...c, etat: 'livre' })) };
+  assert.equal(etatExpedition(livre)?.etat, 'Réception à confirmer');
+  assert.equal(verifierOperation(livre, reception), undefined);
+  const recu: Fiche = { ...livre, etape: 'compter', recu: '2026-04-01T10:00:00Z' };
+  assert.equal(lotEnCours(recu), undefined);
+  assert.equal(etatExpedition(recu)?.etat, 'Reçu');
+  for (const colis of [d.colis!.slice(0, 1), d.colis!.map(c => ({ ...c, etat: undefined }))]) {
+    const ancien = { ...d, colis };
+    assert.equal(lotEnCours(ancien), undefined);
+    assert.equal(verifierOperation(ancien, reception), undefined);
+  }
 });

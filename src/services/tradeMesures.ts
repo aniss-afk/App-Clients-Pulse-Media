@@ -115,12 +115,44 @@ export function aAccepte(f: Fiche) {
 export function estRecu(f: Fiche) {
   return f.recu ?? action(f, 'reception');
 }
+// Les anciennes expéditions sans états individuels conservent leur traitement manuel.
+// Un dépôt déclaré et une livraison transporteur ne valent pas réception par l’équipe.
+export function lotSuivi(f: Fiche) {
+  const colis = f.colis;
+  if (!colis || colis.length < 2 || !colis.some((c) => c.etat != null)) return;
+  const total = colis.length;
+  const livres = colis.filter((c) => c.etat === 'livre').length;
+  const transit = colis.filter((c) => c.etat === 'depose').length;
+  const attente = colis.filter((c) => c.etat === 'attente').length;
+  const anomalies = total - livres - transit - attente;
+  const complet = livres === total;
+  const etat = anomalies ? 'Suivi à vérifier'
+    : complet ? 'Réception à confirmer'
+    : livres ? livres + (livres > 1 ? ' livrés sur ' : ' livré sur ') + total
+    : transit ? transit + '/' + total + ' en transit'
+    : f.depotDeclare ? 'Dépôt déclaré' : 'Dépôt attendu';
+  return { colis, total, livres, transit, attente, anomalies, complet, etat };
+}
+
+export function lotEnCours(f: Fiche) {
+  if (f.etape === 'attente' || f.etape === 'transit') return lotSuivi(f);
+}
+
 export function etatExpedition(f: Fiche) {
   if (f.externe && f.etape === 'etiquette') return null;
   const etat = statutEtiquette(f);
   if (etat) {
     const evenement = f.etatEtiquette === 'annulee' ? 'etiquette_annulee' : 'annulation_demandee';
     return { date: action(f, evenement) ?? f.modifie, etat, suivi: f.envoi.aller };
+  }
+  const lot = lotEnCours(f);
+  if (lot) {
+    // Une simple interrogation sans mouvement ne fait pas remonter le dossier.
+    const date = lot.colis.reduce((dernier, c) => {
+      const scan = c.dernierScanLe ?? c.scanLe;
+      return scan && Date.parse(scan) > Date.parse(dernier) ? scan : dernier;
+    }, f.depotDeclare ?? action(f, 'etiquette') ?? f.cree);
+    return { date, etat: lot.etat, suivi: lot.total + ' colis' };
   }
   if (f.externe && f.etape === 'attente' && !f.depotDeclare && !f.etiquetteRecue) {
     const date = action(f, 'etiquette') ?? f.historique?.find((h) => h.etat === 'attente')?.date;

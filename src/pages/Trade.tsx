@@ -42,6 +42,7 @@ import {
   etatExpedition,
   heureLocale,
   jourLocal,
+  lotEnCours,
   mesuresCanaux,
   nomCanal,
   periodesTrade,
@@ -288,6 +289,7 @@ function Parcours({ f }: { f: Fiche }) {
   const ref = useRef<HTMLOListElement>(null);
   const retour = f.etape === 'retour' || ecarts(f);
   const etiquette = statutEtiquette(f);
+  const lot = lotEnCours(f);
   const sequence = [
     ...(f.externe ? [['Demande', ClipboardCheck, true] as const] : []),
     [
@@ -295,8 +297,9 @@ function Parcours({ f }: { f: Fiche }) {
       portVendeur(f) ? ClipboardCheck : Ticket,
       !etiquette && !!(f.envoi.aller || action(f, 'etiquette') || action(f, 'fiche_prete') || (f.externe && f.etape !== 'etiquette')),
     ],
-    ['Colis envoyé', Truck, !!(action(f, 'depot') || estRecu(f))],
-    ['Colis reçu', PackageCheck, !!estRecu(f)],
+    [lot ? 'Dépôt ' + (lot.livres + lot.transit) + '/' + lot.total : 'Colis envoyé', Truck,
+      lot ? lot.livres + lot.transit === lot.total : !!(action(f, 'depot') || estRecu(f))],
+    [lot ? 'Réception du lot' : 'Colis reçu', PackageCheck, !!estRecu(f)],
     ['Expertise', ScanLine, !!f.offre],
     ['Offre publiée', Send, !!action(f, 'publier')],
     ['Accord', Handshake, aAccepte(f)],
@@ -494,8 +497,12 @@ function Apercu({ data, date, colis = false }: { data: Fiche[]; date: string; co
             <div className="pm-who">
               {!colis && <span className="px-avatar">{initiales(x.d.nom)}</span>}
               <div>
-                <b>{x.d.nom}</b>
-                <small>{x.suivi || x.d.id}</small>
+                {colis && lotEnCours(x.d) ? (
+                  <Link className="hover:underline" to={base + '/dossiers?' + new URLSearchParams({ id: x.d.uid, onglet: 'colis' })}>
+                    <b>{x.d.nom}</b>
+                    <small>{x.suivi} <ArrowUpRight size={12} className="inline" /></small>
+                  </Link>
+                ) : <><b>{x.d.nom}</b><small>{x.suivi || x.d.id}</small></>}
                 {!colis && x.d.externe && <small>{statut(x.d)}</small>}
               </div>
             </div>

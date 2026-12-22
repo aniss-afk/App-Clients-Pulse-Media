@@ -86,11 +86,22 @@ export function calcul(lignes: Ligne[]) {
   };
 }
 
+export type Colis = {
+  rang: number;
+  nombre: number;
+  poids_g: number;
+  suivi: string;
+  etat?: 'attente' | 'depose' | 'livre' | 'annule' | 'inconnu';
+  scanLe?: string;
+  controleLe?: string;
+  dernierScanLe?: string;
+};
+
 export type Fiche = Dossier & {
   uid: string;
   externe?: boolean;
   nombreDeclare?: number;
-  colis?: { rang: number; nombre: number; poids_g: number; suivi: string }[];
+  colis?: Colis[];
   test?: boolean;
   lie?: boolean;
   canal?: string;
