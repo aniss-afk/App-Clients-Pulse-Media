@@ -10,8 +10,14 @@ export function dossiersDuMode(dossiers: Fiche[], tests = false) {
 export function volumeValide(f: Fiche) {
   const exact = Number.isSafeInteger(f.details.nombre);
   if (f.externe !== true) return (f.externe === undefined || f.externe === false) && exact;
+  // Le premier formulaire Make ne stockait parfois que la tranche. On
+  // accepte l'absence du champ sur ces archives sans inventer un décompte.
+  const trancheSeule = f.details.nombre === undefined && f.details.source === 'make'
+    && typeof f.details.volume === 'string' && ['-20', '20-100', '100-200', '200-500', '500+'].includes(f.details.volume)
+    && f.nombreDeclare == null && f.details.nb_ex == null && f.details.nb_ar == null && f.details.nb_autres == null;
   return typeof f.lot === 'string' && !!f.lot.trim() &&
-    (exact || f.details.nombre === null) && (f.details.volume == null || typeof f.details.volume === 'string');
+    (exact || f.details.nombre === null || trancheSeule) &&
+    (f.details.volume == null || typeof f.details.volume === 'string');
 }
 export function volumeDeclare(f: Fiche) {
   if (f.externe || (f.details.nb_ex != null && f.details.nb_ar != null && f.lot)) return f.lot;

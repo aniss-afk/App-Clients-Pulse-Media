@@ -193,6 +193,26 @@ test('Les quantités déclarées restent distinctes des tranches et du comptage 
   assert.equal(portVendeur({ ...natif, details: { ...natif.details, nombre: 20 } }), false);
 });
 
+test('Un import par tranche sans champ nombre ne masque pas les autres dossiers', () => {
+  const archive = { ...externe, details: { ...externe.details, source: 'make' } };
+  delete archive.details.nombre;
+  const lot = { ...externe, details: { ...externe.details, volume: null, nombre: 130, source: 'direct' } };
+  const dossiers = [archive, lot, archive, archive];
+  assert(dossiers.every(volumeValide));
+  assert.deepEqual(totauxDeclares(dossiers), { cartes: 130, lots: 1 });
+  assert.equal(volumeDeclare(archive), '20 à 100 cartes');
+  assert.equal(portVendeur(archive), false);
+  assert.equal(volumeValide({ ...archive, externe: false }), false);
+  assert.equal(volumeValide({ ...archive, details: { ...archive.details, source: 'direct' } }), false);
+  assert.equal(volumeValide({ ...archive, details: { ...archive.details, nb_ex: 1 } }), false);
+  assert.equal(volumeValide({ ...archive, details: { ...archive.details, volume: null } }), false);
+  assert.equal(volumeValide({ ...archive, details: { ...archive.details, volume: 'inconnu' } }), false);
+  assert.equal(volumeValide({ ...archive, details: { ...archive.details, nb_autres: 5 } }), false);
+  for (const volume of ['-20', '20-100', '100-200', '200-500', '500+']) {
+    assert(volumeValide({ ...archive, details: { ...archive.details, volume } }));
+  }
+});
+
 test('Une ancienne demande sans volume reste lisible et ne crée aucun faux colis', () => {
   const ancienne = { ...externe, lot: 'Volume non précisé', details: { ...externe.details, volume: null } };
   assert.equal(volumeValide(ancienne), true);

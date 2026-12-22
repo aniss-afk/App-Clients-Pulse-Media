@@ -39,6 +39,48 @@
 .perf-cro{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.4fr);gap:8%;align-items:center}
 .perf-cro p{margin-top:10px}
 .perf-cro .perf-terme{grid-template-columns:6em minmax(0,1fr) minmax(4em,auto)}
+.perf-lecture>div:first-child>div{max-width:100%;min-width:0}
+.perf-vitrine{display:grid;grid-template-columns:minmax(0,.92fr) minmax(0,1.3fr) minmax(0,1fr);align-items:start;gap:clamp(16px,2.1cqw,30px)}
+.perf-vitrine figure{width:100%;max-width:320px;justify-self:center;grid-row:1/-1}
+.perf-vitrine figcaption{text-align:center;margin-top:7px}
+.perf-vitrine h3{font-size:16px}
+.perf-site{display:flex;align-items:center;justify-content:space-between;padding-inline:12px 4px;font-size:12px;color:var(--ink-2);background:var(--sunk);border-radius:14px 14px 0 0}
+.perf-site button{width:36px;height:36px;display:grid;place-items:center;border-radius:10px}
+.perf-site button:hover{color:var(--ink)}
+.perf-ecran{max-height:min(50dvh,315px);overflow-y:auto;border-radius:0 0 14px 14px;scrollbar-width:thin}
+.perf-ecran>div{position:relative}
+.perf-ecran img{display:block;width:100%;height:auto}
+.perf-ecran span{position:absolute;inset-inline:0;border-top:2px solid var(--red);pointer-events:none}
+.perf-ecran b{position:absolute;top:-1px;left:8px;transform:translateY(-50%);border-radius:99px;background:var(--ink);color:var(--card);padding:3px 8px;font-size:12px;font-weight:500}
+.perf-grand{margin:auto;max-width:430px;max-height:calc(88dvh - 100px);border-radius:12px;overscroll-behavior:contain}
+.perf-paliers>.perf-ligne{padding-top:0}
+.perf-paliers p{margin-bottom:13px}
+.perf-paliers .perf-terme{width:100%;gap:8px;grid-template-columns:6em minmax(0,1fr) minmax(4em,auto);padding:13px 10px;text-align:left;border:0;border-radius:12px;font-size:14px}
+.perf-paliers .perf-terme[aria-pressed=false] i{background:var(--ink)}
+.perf-paliers .perf-terme:is(:hover,[aria-pressed=true]){background:var(--sunk)}
+.perf-paliers .perf-terme[aria-pressed=true] .perf-rail{background:var(--line)}
+.perf-palier{padding:7px 0 0 clamp(16px,2.1cqw,30px);border-left:1px solid var(--line)}
+.perf-palier strong{display:block;font-weight:500;font-size:32px;letter-spacing:-.03em;margin:12px 0 4px}
+.perf-palier b{font-weight:500}
+.perf-baisse{margin-top:14px;width:100%;background:var(--sunk);border-radius:14px;padding:12px 14px;display:grid;grid-template-columns:1fr auto;gap:4px 8px;align-items:center;text-align:left}
+.perf-baisse b{grid-column:1/-1}
+.perf-baisse:hover span{text-decoration:underline}
+.perf-vitrine :is(button,.perf-ecran):focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+@container(max-width:885px){
+ .perf-vitrine{grid-template-columns:minmax(0,1fr) minmax(0,1.25fr);grid-template-rows:auto auto}
+ .perf-palier{border:0;padding:0}
+ .perf-palier strong{font-size:24px;margin:4px 0}
+ .perf-palier .perf-ligne{padding:5px 0}
+ .perf-ecran:not(.perf-grand){max-height:min(64dvh,450px)}
+}
+@container(max-width:610px){
+ .perf-vitrine{display:flex;flex-direction:column;align-items:stretch}
+ .perf-vitrine figure{margin-inline:auto}
+ .perf-ecran:not(.perf-grand){max-height:min(45dvh,312px)}
+ .perf-paliers .perf-terme{gap:6px;grid-template-columns:5.7em minmax(0,1fr) minmax(3.9em,auto);font-size:13px;padding:12px 6px}
+ .perf-paliers .perf-tabs button{padding-inline:10px}
+ .perf-palier{border-top:1px solid var(--line);padding-top:14px}
+}
 .perf-acquisition table{width:100%;border-collapse:collapse}
 .perf-acquisition :is(th,td){text-align:right;padding:11px 8px 11px 0;vertical-align:middle}
 .perf-acquisition th{font-weight:500}

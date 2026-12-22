@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { Link, useOutletContext, useSearchParams } from 'react-router-dom';
 import { ChevronRight, ChevronDown, Package, Clapperboard, Plug, CalendarDays, MessageCircle } from 'lucide-react';
 import { useModules } from '../Modules';
 import { useMoi } from '../auth/Porte';
@@ -67,6 +67,7 @@ export function SelecteurPeriode({choix,changer}:Pick<ReturnType<typeof usePerio
 }
 
 export function Accueil() {
+  const contexte = useOutletContext<{ combine?: boolean } | null>();
   const modules=useModules();
   const {params,changer,choix,taille,vue,erreur,relire,debut,fin}=usePeriodeMarque();
   const outils=useReleve(lireOutils);
@@ -86,7 +87,7 @@ export function Accueil() {
   const montrerOutils=releve||outils.valeur?.some(o=>o.etat==='relie'||o.etat==='envoye');
   const taches=nb+profilsOuverts+urgences.length+(montrerOutils?connexions.length:0)+stock.length;
   return <>
-    <Titre titre="Vue d’ensemble" action={<div className="flex items-center gap-2">
+    <Titre titre={contexte?.combine ? "Boutique" : "Vue d’ensemble"} action={<div className="flex items-center gap-2">
       <button type="button" className="pm-cercle bg-paper print:hidden" title="Écrire à Pulse Media" aria-label="Écrire à Pulse Media" onClick={()=>ouvrir('demandes')}><MessageCircle size={16}/></button>
       <SelecteurPeriode choix={choix} changer={changer}/>
     </div>}/>
