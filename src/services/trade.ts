@@ -113,6 +113,7 @@ export type Fiche = Dossier & {
   depotDeclare?: string;
   etiquetteRecue?: string;
   etatEtiquette?: 'suspendue' | 'annulee';
+  reponse?: { raison: string; message?: string; date: string; arret?: boolean; doute?: boolean };
   modifie: string;
   recu?: string;
   historique?: { action: string; date: string; etat: string }[];

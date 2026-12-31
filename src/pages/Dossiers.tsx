@@ -51,6 +51,7 @@ import {
 } from './dossiersMetier';
 import { Traitement, type Saisies } from './dossiersTraitement';
 import { Copier, SuiviColis } from './dossiersColis';
+import { BilanReponses, libelleReponse, LigneReponse, ReponseBlocage } from './dossiersReponse';
 import './dossiers.css';
 
 const onglets = [
@@ -92,6 +93,7 @@ function Apercu({ d, prioritaire }: { d: Fiche; prioritaire: boolean }) {
           {contexte && <span title={canal ? 'Acquisition' : 'Préférence du vendeur'}>{contexte}</span>}
         </small>
         <StatutListe d={d} prioritaire={prioritaire} />
+        <LigneReponse d={d} />
         <small className="df-info">
           <span>{volume}</span>
           {nom && <span>{d.id}</span>}
@@ -248,7 +250,7 @@ function Tableau({ equipe, trade }: { equipe: Equipe; trade: ReturnType<typeof u
     }
     return (
       !terme ||
-      normaliser([x.id, x.nom, x.contact, x.details.tel, statut(x), etatVisible(x), volumeDeclare(x), ...Object.values(x.envoi), ...(x.colis ?? []).map(c => c.suivi)].join(' ')).includes(terme)
+      normaliser([x.id, x.nom, x.contact, x.details.tel, statut(x), etatVisible(x), volumeDeclare(x), libelleReponse(x), x.reponse?.message, ...Object.values(x.envoi), ...(x.colis ?? []).map(c => c.suivi)].join(' ')).includes(terme)
     );
   });
   const compteurs = new Map<EtatColis, number>();
@@ -278,7 +280,7 @@ function Tableau({ equipe, trade }: { equipe: Equipe; trade: ReturnType<typeof u
   for (const k of ['periode', 'vue']) if (p.has(k)) retour.set(k, p.get(k)!);
   const uniquementMake = ds.length > 0 && ds.every((x) => x.externe);
   const groupes = [...Object.keys(priorites), ...Object.keys(noms)].filter(
-    (k) => !(uniquementMake && k === 'ecarts') && k !== 'offre',
+    (k) => !(uniquementMake && k === 'ecarts') && k !== 'offre' && (k !== 'reponses' || ds.some((x) => x.reponse)),
   );
   if (!groupes.includes(filtre)) groupes.push(filtre);
   useEffect(() => {
@@ -387,6 +389,8 @@ function Tableau({ equipe, trade }: { equipe: Equipe; trade: ReturnType<typeof u
           })}
         </nav>
       )}
+      <BilanReponses ds={ds} actif={filtre === 'reponses'}
+        choisir={() => prioriser(filtre === 'reponses' ? 'actifs' : 'reponses')} />
       {p.get('origine') === 'perf' && (
         <Link className="df-text" to={'/portefeuille/boutique/performance?' + retour.toString()}>
           <ArrowLeft size={15} />
@@ -577,6 +581,7 @@ function Tableau({ equipe, trade }: { equipe: Equipe; trade: ReturnType<typeof u
               </div>
               {message && <small role="status">{message}</small>}
               {erreur && <p role="alert">{erreur}</p>}
+              {tab !== 'colis' && <ReponseBlocage d={d} />}
               {tab === 'action' ? (
                 <Traitement
                   key={[d.rev, d.etape, d.choix, equipe.role, equipe.carteActive, equipe.justificatifsActifs, d.credit].join('-')}
