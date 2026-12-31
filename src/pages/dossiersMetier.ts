@@ -39,6 +39,8 @@ export function traiter(d: Fiche) {
 export const relancer = (d: Fiche) =>
   !d.test && !!d.contact &&
   !expire(d) &&
+  // Le vendeur a confirmé qu’il n’enverra pas : plus rien à relancer.
+  !d.reponse?.arret &&
   ((d.etape === 'attente' && !lotEnCours(d) && !d.etatEtiquette && !d.depotDeclare && !suiviManquant(d) && heures(d) >= 48) ||
     (['offre', 'fiche'].includes(d.etape) && heures(d) >= 24));
 export function statut(d: Fiche) {
@@ -136,6 +138,7 @@ export const priorites: Record<string, string> = {
   refusees: 'Offres refusées',
   sansSuivi: 'Suivi à compléter',
   nonLies: 'Adresse à vérifier',
+  reponses: 'Ont dit ce qui les bloque',
 };
 export function dansFiltre(d: Fiche, filtre: string) {
   switch (filtre) {
@@ -161,6 +164,8 @@ export function dansFiltre(d: Fiche, filtre: string) {
       return suiviManquant(d);
     case 'nonLies':
       return d.lie === false;
+    case 'reponses':
+      return !!d.reponse;
     case 'recents':
     case 'tout':
       return true;

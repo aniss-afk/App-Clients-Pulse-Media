@@ -67,7 +67,7 @@
 .df-transport button[aria-pressed='true'] { background: var(--ink); color: var(--card); }
 .df-transport button[aria-pressed='true'] span { color: inherit; }
 @container dossiers (max-width:759px) {
-  .df-main:has(.df-open) .df-transport { display: none; }
+  .df-main:has(.df-open) :is(.df-transport, .df-bilan) { display: none; }
 }
 .df-grid {
   display: grid;
@@ -762,3 +762,50 @@
   .df-receive-actions { justify-content: center; gap: 4px; }
   .df-receive-actions :is(.df-primary, .df-secondary) { width: 100%; justify-content: center; }
 }
+.df-main .df-reponse-ligne {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--ink);
+}
+.df-reponse {
+  display: grid;
+  gap: 4px;
+  padding: 14px 16px;
+  border-radius: 12px;
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+.df-reponse b { font-size: 15px; }
+.df-reponse p {
+  margin: 4px 0 0;
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+}
+.df-main .df-reponse small:has(svg) {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 4px;
+}
+.df-bilan {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 18px;
+  padding: 12px 16px;
+  border-radius: 12px;
+  box-shadow: inset 0 0 0 1px var(--line);
+  font-size: 13px;
+}
+.df-bilan ul {
+  display: flex;
+  flex: 1 1 320px;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  color: var(--ink-2);
+}
+.df-bilan li { white-space: nowrap; }
+.df-bilan li b { color: var(--ink); font-variant-numeric: tabular-nums; }
