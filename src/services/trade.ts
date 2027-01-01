@@ -348,6 +348,41 @@ async function obtenirPiece(user: string, d: Fiche, piece: Piece, signal: AbortS
   return { fichier, nom: piece.type + '.' + extension };
 }
 
+// Suivi des SMS de rappel. Une adresse absente veut dire que le serveur ne le
+// propose pas encore : l’encart reste alors simplement masqué.
+export type SuiviSMS = {
+  actif: boolean;
+  total: number;
+  jour: number;
+  max: number;
+  attente: number;
+  prochain: string | null;
+  service: 'absent' | 'ok' | 'acces' | 'indisponible';
+  credits: number | null;
+  envois: {
+    dossier: string;
+    rappel: string;
+    date: string;
+    envoye: boolean;
+    reception: 'recu' | 'echec' | 'attente' | null;
+    cause: string | null;
+  }[];
+  reponses: { dossier: string | null; texte: string; date: string }[];
+};
+async function obtenirSMS(user: string, signal: AbortSignal): Promise<SuiviSMS | null> {
+  const r = await requeteEquipe(user, signal, '/sms');
+  if (r.status === 404) return null;
+  await verifierReponse(r);
+  const x = (await r.json()) as SuiviSMS;
+  if (!x || ![x.total, x.jour, x.max, x.attente].every(Number.isInteger) || typeof x.actif !== 'boolean' ||
+    !['absent', 'ok', 'acces', 'indisponible'].includes(x.service) ||
+    (x.credits !== null && !Number.isFinite(x.credits)) ||
+    !Array.isArray(x.envois) || !x.envois.every((e) => e && typeof e.dossier === 'string' && typeof e.envoye === 'boolean') ||
+    !Array.isArray(x.reponses) || !x.reponses.every((m) => m && typeof m.texte === 'string'))
+    throw new ErreurDossier(indisponible);
+  return x;
+}
+
 type Lecture = { identite: string; data: Equipe | null; erreur: string; chargement: boolean };
 export function useTrade() {
   const moi = useMoi();
@@ -416,6 +451,7 @@ export function useTrade() {
   }
   const justificatifs = (fiche: Fiche, signal: AbortSignal) =>
     lirePieces(identite, autoriserFiche(fiche), signal);
+  const lireSMS = useCallback((signal: AbortSignal) => obtenirSMS(identite, signal), [identite]);
   const consulter = (fiche: Fiche, piece: Piece, signal: AbortSignal) =>
     obtenirPiece(identite, autoriserFiche(fiche), piece, signal);
 
@@ -472,6 +508,7 @@ export function useTrade() {
     actualiser,
     justificatifs,
     consulter,
+    lireSMS,
     appliquer,
   };
 }
