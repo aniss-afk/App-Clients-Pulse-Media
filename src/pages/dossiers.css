@@ -809,3 +809,30 @@
 }
 .df-bilan li { white-space: nowrap; }
 .df-bilan li b { color: var(--ink); font-variant-numeric: tabular-nums; }
+.df-sms-alerte, .df-main .df-sms-alerte b { color: var(--red-text); }
+.df-sms-detail {
+  display: grid;
+  flex: 1 0 100%;
+  gap: 8px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+}
+.df-sms-detail > p { color: var(--ink-2); }
+.df-sms-detail h4 { margin-top: 6px; font-size: 13px; }
+.df-bilan .df-sms-detail ul { display: grid; gap: 0; }
+.df-bilan .df-sms-detail li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.4fr);
+  align-items: center;
+  gap: 2px 14px;
+  padding: 7px 0;
+  white-space: normal;
+}
+.df-sms-detail li + li { border-top: 1px solid var(--line); }
+.df-sms-detail li p { grid-column: 1/-1; color: var(--ink); overflow-wrap: anywhere; }
+@container dossiers (max-width:559px) {
+  .df-bilan .df-sms-detail li { grid-template-columns: minmax(0, 1fr) auto; }
+  .df-sms-detail li > span:last-child { grid-column: 1/-1; }
+}
+.df-bilan .df-sms-detail li .df-text { color: var(--ink); }
+.df-bilan .df-sms-detail li .df-text:hover { color: var(--red); }

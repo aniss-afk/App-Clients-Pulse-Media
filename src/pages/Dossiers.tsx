@@ -52,6 +52,7 @@ import {
 import { Traitement, type Saisies } from './dossiersTraitement';
 import { Copier, SuiviColis } from './dossiersColis';
 import { BilanReponses, libelleReponse, LigneReponse, ReponseBlocage } from './dossiersReponse';
+import { SuiviSMS } from './dossiersSms';
 import './dossiers.css';
 
 const onglets = [
@@ -391,6 +392,7 @@ function Tableau({ equipe, trade }: { equipe: Equipe; trade: ReturnType<typeof u
       )}
       <BilanReponses ds={ds} actif={filtre === 'reponses'}
         choisir={() => prioriser(filtre === 'reponses' ? 'actifs' : 'reponses')} />
+      <SuiviSMS lire={trade.lireSMS} ds={ds} ouvrir={(x) => ouvrir(x, 'contact')} />
       {p.get('origine') === 'perf' && (
         <Link className="df-text" to={'/portefeuille/boutique/performance?' + retour.toString()}>
           <ArrowLeft size={15} />
